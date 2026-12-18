@@ -1,6 +1,7 @@
 # Amaç: Faz 1b SLAM ve Nav2+AMCL için RViz2 görselleştirme profili.
 #       Fixed Frame: map; harita, costmap'ler, global rota + RPP ileri bakış yayı
 #       (/lookahead_collision_arc), AMCL, EKF odometri, LiDAR, TF, RobotModel ve ön kamera.
+#       Navigation 2 paneli (GoalTool sinyali → /navigate_to_pose action) ve SetGoal (/goal_pose) dahil.
 # Sahibi: control-viz-engineer
 # Bağlı olduğu kontrat: docs/INTERFACES.md §3 (TF), §4 (topic'ler), §5; docs/DECISIONS.md D-011
 Panels:
@@ -22,6 +23,9 @@ Panels:
       - /Current View1
     Name: Views
     Splitter Ratio: 0.5
+  # GoalTool (/navigate_to_pose) sinyali bu panel tarafından dinlenir ve action'a çevrilir.
+  - Class: nav2_rviz_plugins/Navigation 2
+    Name: Navigation 2
 Visualization Manager:
   Class: ""
   Displays:
@@ -361,6 +365,14 @@ Visualization Manager:
         Reliability Policy: Reliable
         Value: /initialpose
     - Class: nav2_rviz_plugins/GoalTool
+    # Doğrudan bt_navigator /goal_pose topic'ine yayın yapan klasik 2D Goal Pose aracı.
+    - Class: rviz_default_plugins/SetGoal
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /goal_pose
   Transformation:
     Current:
       Class: rviz_default_plugins/TF
@@ -395,6 +407,8 @@ Window Geometry:
   FrontCamera:
     collapsed: false
   Height: 900
+  Navigation 2:
+    collapsed: false
   Views:
     collapsed: false
   Width: 1440

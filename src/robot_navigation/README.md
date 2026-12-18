@@ -15,7 +15,7 @@ Faz 1b kapsamında EKF (`robot_localization`), SLAM (`slam_toolbox`), Nav2 + AMC
 - `launch/nav.launch.py`: `map_server`, `amcl` ve Nav2 düğümleri + lifecycle manager'lar (`use_sim_time:=true`, `map:=<test_arena.yaml>`).
 - `launch/rviz.launch.py`: RViz2 başlatıcı (`rviz_config:=<sim.rviz|nav.rviz>`).
 - `rviz/sim.rviz`: Fixed Frame `odom` (temel simülasyon görünümü).
-- `rviz/nav.rviz`: Fixed Frame `map` (Map, Global/Local Costmap, Global Path `/plan`, RPP Lookahead Arc `/lookahead_collision_arc`, AMCL, Odometry `/odometry/filtered`, LaserScan, TF, RobotModel, FrontCamera).
+- `rviz/nav.rviz`: Fixed Frame `map` (Map, Global/Local Costmap, Global Path `/plan`, RPP Lookahead Arc `/lookahead_collision_arc`, AMCL, Odometry `/odometry/filtered`, LaserScan, TF, RobotModel, FrontCamera; `Navigation 2` paneli, `GoalTool` ve `SetGoal` `/goal_pose` araçları).
 
 ## `/cmd_vel` İzolasyon Zinciri (Jazzy `TwistStamped`)
 `controller_server` / `behavior_server` → `/cmd_vel_nav_raw` → `velocity_smoother` → `/cmd_vel_smoothed` → `collision_monitor` → `/cmd_vel/nav` (`twist_mux` öncelik 10) → `/cmd_vel`.
