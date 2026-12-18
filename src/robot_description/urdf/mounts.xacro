@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<!--
+  Amaç: Faz 2 (forklift çatalı) ve Faz 3 (2 eksenli lazer tareti) için görselsiz montaj noktaları.
+  Sahibi: sim-urdf-engineer
+  Kontrat: docs/INTERFACES.md §3; docs/DECISIONS.md D-003
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- Faz 2 forklift mekanizmasının bağlanacağı ön alt-orta çerçeve (Faz 1'de görselsiz) -->
+  <link name="forklift_mount_link"/>
+
+  <joint name="forklift_mount_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="forklift_mount_link"/>
+    <origin xyz="${forklift_mount_x} ${forklift_mount_y} ${forklift_mount_z}" rpy="0.0 0.0 0.0"/>
+  </joint>
+
+  <!-- Faz 3 lazer taretinin bağlanacağı üst arka-orta çerçeve (Faz 1'de görselsiz) -->
+  <link name="turret_mount_link"/>
+
+  <joint name="turret_mount_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="turret_mount_link"/>
+    <origin xyz="${turret_mount_x} ${turret_mount_y} ${turret_mount_z}" rpy="0.0 0.0 0.0"/>
+  </joint>
+
+</robot>

@@ -1,0 +1,34 @@
+# Amaç: Hız komut kaynaklarını önceliklendirerek (E-stop > teleop > docking > nav)
+#       tek bir TwistStamped çıkışına çoklamak (multiplexing).
+# Sahibi: control-viz-engineer
+# Bağlı olduğu kontrat: docs/INTERFACES.md §4, docs/DECISIONS.md D-005
+
+twist_mux:
+  ros__parameters:
+    # twist_mux 4.5.0 geometry_msgs/TwistStamped mesajlarını doğal olarak destekler.
+    # Jazzy diff_drive_controller yalnızca TwistStamped kabul ettiği için true zorunludur.
+    use_stamped: true
+
+    # Timeout 0.5 s: komut yayıncısı kesilirse ilgili kaynak düşer ve alt öncelikli
+    # kaynağa geçilir (ya da tüm kaynaklar zaman aşımındaysa robot durur).
+    topics:
+      teleop:
+        topic: /cmd_vel/teleop
+        timeout: 0.5
+        priority: 100
+      docking:
+        topic: /cmd_vel/docking
+        timeout: 0.5
+        priority: 50
+      navigation:
+        topic: /cmd_vel/nav
+        timeout: 0.5
+        priority: 10
+
+    locks:
+      # timeout: 0.0 -> kilit mesajı bir kez true geldiğinde false gelene kadar aktif kalır;
+      # acil durdurma mandallı (latching) güvenlik davranışı için heartbeat beklenmez.
+      e_stop:
+        topic: /e_stop
+        timeout: 0.0
+        priority: 255

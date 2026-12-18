@@ -1,0 +1,39 @@
+<!--
+  Amaç: robot_description paketinin kullanım, mimari ve arayüz dokümantasyonu.
+  Sahibi: sim-urdf-engineer
+  Kontrat: AGENTS.md §3; docs/INTERFACES.md §1, §2, §3, §4
+-->
+# robot_description
+
+TEKNOFEST otonom lojistik forklift robotunun (Faz 1 diferansiyel sürüşlü temel şasi) modüler URDF/Xacro tanımı ve `robot_state_publisher` başlatıcısı.
+
+## Dosya Yapısı
+- `urdf/robot.urdf.xacro` — Ana birleştirme dosyası (`use_ros2_control` argümanlı)
+- `urdf/properties.xacro` — Tüm geometrik ölçüler, kütleler, sürtünme ve sensör sabitleri
+- `urdf/inertial_macros.xacro` — Kutu, silindir ve küre için analitik atalet makroları
+- `urdf/base.xacro` — `base_footprint` → `base_link` şasi tanımı
+- `urdf/wheels.xacro` — `left_wheel_link`, `right_wheel_link`, `front_caster_link`, `rear_caster_link`
+- `urdf/sensors.xacro` — 2D LiDAR (`gpu_lidar`), IMU (`imu`) ve ön RGB-D kamera (`rgbd_camera`)
+- `urdf/mounts.xacro` — Faz 2 (`forklift_mount_link`) ve Faz 3 (`turret_mount_link`) görselsiz montaj çerçeveleri
+- `urdf/ros2_control.xacro` — *(Sahiplik: `control-viz-engineer`, bkz. D-004)*
+- `launch/rsp.launch.py` — Xacro'yu derleyip `robot_state_publisher` düğümünü başlatır
+
+## Çalıştırma
+```bash
+# Tam model (ros2_control dahil, varsayılan)
+ros2 launch robot_description rsp.launch.py
+
+# Bağımsız URDF/sensör testi (ros2_control.xacro olmadan)
+ros2 launch robot_description rsp.launch.py use_ros2_control:=false
+```
+
+## Yayınlanan Topic'ler
+| Topic | Tip | Açıklama |
+|---|---|---|
+| `/robot_description` | `std_msgs/String` (`transient_local`) | Derlenmiş URDF XML |
+| `/tf_static` | `tf2_msgs/TFMessage` | Sabit link dönüşümleri |
+| `/tf` | `tf2_msgs/TFMessage` | Hareketli eklem dönüşümleri (`/joint_states` geldikçe) |
+
+## Launch Parametreleri
+- `use_sim_time` (varsayılan: `true`) — Gazebo `/clock` saatinin kullanımı.
+- `use_ros2_control` (varsayılan: `true`) — `ros2_control.xacro` dosyasının dahil edilip edilmeyeceği.

@@ -1,0 +1,54 @@
+<?xml version="1.0"?>
+<!--
+  Amaç: REP-105 uyumlu kök çerçeve (base_footprint) ve ana şasi gövdesi (base_link) tanımı.
+  Sahibi: sim-urdf-engineer
+  Kontrat: docs/INTERFACES.md §2, §3 (base_footprint -> base_link)
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- Kök link: zemin izdüşümü (z=0). KDL uyarısı vermemesi için ataletsiz/görselsiz bırakılır. -->
+  <link name="base_footprint"/>
+
+  <!-- base_footprint -> base_link: teker yarıçapı kadar yukarıda sabit bağlantı -->
+  <joint name="base_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0.0 0.0 ${base_link_z}" rpy="0.0 0.0 0.0"/>
+  </joint>
+
+  <!-- Ana şasi gövdesi -->
+  <link name="base_link">
+    <visual>
+      <origin xyz="0.0 0.0 ${chassis_z_offset}" rpy="0.0 0.0 0.0"/>
+      <geometry>
+        <box size="${chassis_length} ${chassis_width} ${chassis_height}"/>
+      </geometry>
+      <material name="chassis_orange"/>
+    </visual>
+
+    <!-- Ön yönü görsel olarak ayırt etmek için ince ön tampon şeridi (yalnızca görsel, çarpışma kutusunu etkilemez) -->
+    <visual>
+      <origin xyz="${chassis_length / 2.0 + 0.005} 0.0 ${chassis_z_offset}" rpy="0.0 0.0 0.0"/>
+      <geometry>
+        <box size="0.01 ${chassis_width * 0.85} ${chassis_height * 0.35}"/>
+      </geometry>
+      <material name="sensor_black"/>
+    </visual>
+
+    <collision>
+      <origin xyz="0.0 0.0 ${chassis_z_offset}" rpy="0.0 0.0 0.0"/>
+      <geometry>
+        <box size="${chassis_length} ${chassis_width} ${chassis_height}"/>
+      </geometry>
+    </collision>
+
+    <xacro:inertial_box
+      mass="${chassis_mass}"
+      x="${chassis_length}"
+      y="${chassis_width}"
+      z="${chassis_height}">
+      <origin xyz="0.0 0.0 ${chassis_z_offset}" rpy="0.0 0.0 0.0"/>
+    </xacro:inertial_box>
+  </link>
+
+</robot>

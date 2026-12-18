@@ -1,0 +1,31 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<!--
+  Amaç: Faz 1 tüm alt sistemlerini (description, gazebo, control, navigation/rviz) tek komutla başlatan bringup paketi manifesti.
+  Sahibi: qa-bringup-engineer
+  Kontrat: docs/INTERFACES.md §1, §8; AGENTS.md §4
+-->
+<package format="3">
+  <name>robot_bringup</name>
+  <version>0.1.0</version>
+  <description>TEKNOFEST otonom forklift robotu (Faz 1) birleşik simülasyon bringup paketi.</description>
+  <maintainer email="team@teknofest-forklift.local">TEKNOFEST Forklift Team</maintainer>
+  <license>MIT</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <!-- Launch altyapısı bağımlılıkları -->
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+
+  <!-- Birleştirilen alt sistem paketleri (docs/INTERFACES.md §1) -->
+  <exec_depend>robot_description</exec_depend>
+  <exec_depend>robot_gazebo</exec_depend>
+  <exec_depend>robot_control</exec_depend>
+  <exec_depend>robot_navigation</exec_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

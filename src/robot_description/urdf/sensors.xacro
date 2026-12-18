@@ -1,0 +1,198 @@
+<?xml version="1.0"?>
+<!--
+  Amaç: LiDAR (gpu_lidar), IMU (imu) ve ön RGB-D kamera (rgbd_camera) link, joint ve Gazebo Harmonic sensör tanımları.
+  Sahibi: sim-urdf-engineer
+  Kontrat: docs/INTERFACES.md §3, §4; docs/DECISIONS.md D-007
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- ======================== 2D LiDAR (360°, 10 Hz, 0.12-12 m) ======================== -->
+  <link name="lidar_link">
+    <!-- LiDAR sensör başlığı -->
+    <visual>
+      <origin xyz="0.0 0.0 0.0" rpy="0.0 0.0 0.0"/>
+      <geometry>
+        <cylinder radius="${lidar_radius}" length="${lidar_length}"/>
+      </geometry>
+      <material name="sensor_black"/>
+    </visual>
+
+    <!-- Şasi üstünden LiDAR'a uzanan destek direği: sensörün havada asılı görünmesini engeller -->
+    <visual>
+      <origin xyz="0.0 0.0 ${-(lidar_height_above_chassis / 2.0)}" rpy="0.0 0.0 0.0"/>
+      <geometry>
+        <cylinder radius="0.015" length="${lidar_height_above_chassis}"/>
+      </geometry>
+      <material name="wheel_hub"/>
+    </visual>
+
+    <collision>
+      <origin xyz="0.0 0.0 0.0" rpy="0.0 0.0 0.0"/>
+      <geometry>
+        <cylinder radius="${lidar_radius}" length="${lidar_length}"/>
+      </geometry>
+    </collision>
+
+    <xacro:inertial_cylinder mass="${lidar_mass}" length="${lidar_length}" radius="${lidar_radius}">
+      <origin xyz="0.0 0.0 0.0" rpy="0.0 0.0 0.0"/>
+    </xacro:inertial_cylinder>
+  </link>
+
+  <joint name="lidar_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="lidar_link"/>
+    <origin xyz="${lidar_x} ${lidar_y} ${lidar_z}" rpy="0.0 0.0 0.0"/>
+  </joint>
+
+  <gazebo reference="lidar_link">
+    <sensor name="lidar_sensor" type="gpu_lidar">
+      <pose>0 0 0 0 0 0</pose>
+      <topic>scan</topic>
+      <update_rate>${lidar_update_rate}</update_rate>
+      <!-- Kontrat §4: LaserScan frame_id = lidar_link -->
+      <gz_frame_id>lidar_link</gz_frame_id>
+      <always_on>true</always_on>
+      <visualize>true</visualize>
+      <lidar>
+        <scan>
+          <horizontal>
+            <samples>${lidar_samples}</samples>
+            <resolution>1</resolution>
+            <min_angle>${-pi}</min_angle>
+            <max_angle>${pi}</max_angle>
+          </horizontal>
+        </scan>
+        <range>
+          <min>${lidar_min_range}</min>
+          <max>${lidar_max_range}</max>
+          <resolution>0.01</resolution>
+        </range>
+        <!-- Gerçekçi 2D LiDAR ölçüm gürültüsü (1 cm standart sapma) -->
+        <noise>
+          <type>gaussian</type>
+          <mean>0.0</mean>
+          <stddev>0.01</stddev>
+        </noise>
+      </lidar>
+    </sensor>
+  </gazebo>
+
+  <!-- ======================== IMU (100 Hz) ======================== -->
+  <link name="imu_link">
+    <visual>
+      <origin xyz="0.0 0.0 0.0" rpy="0.0 0.0 0.0"/>
+      <geometry>
+        <box size="${imu_size} ${imu_size} ${imu_size * 0.5}"/>
+      </geometry>
+      <material name="sensor_blue"/>
+    </visual>
+
+    <xacro:inertial_box mass="${imu_mass}" x="${imu_size}" y="${imu_size}" z="${imu_size * 0.5}">
+      <origin xyz="0.0 0.0 0.0" rpy="0.0 0.0 0.0"/>
+    </xacro:inertial_box>
+  </link>
+
+  <joint name="imu_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="imu_link"/>
+    <origin xyz="${imu_x} ${imu_y} ${imu_z}" rpy="0.0 0.0 0.0"/>
+  </joint>
+
+  <gazebo reference="imu_link">
+    <sensor name="imu_sensor" type="imu">
+      <pose>0 0 0 0 0 0</pose>
+      <topic>imu/data</topic>
+      <update_rate>${imu_update_rate}</update_rate>
+      <!-- Kontrat §4: Imu frame_id = imu_link -->
+      <gz_frame_id>imu_link</gz_frame_id>
+      <always_on>true</always_on>
+      <imu>
+        <!-- MEMS IMU tipik düşük gürültü parametreleri (Faz 1b EKF hazırlığı) -->
+        <angular_velocity>
+          <x><noise type="gaussian"><mean>0.0</mean><stddev>0.0002</stddev></noise></x>
+          <y><noise type="gaussian"><mean>0.0</mean><stddev>0.0002</stddev></noise></y>
+          <z><noise type="gaussian"><mean>0.0</mean><stddev>0.0002</stddev></noise></z>
+        </angular_velocity>
+        <linear_acceleration>
+          <x><noise type="gaussian"><mean>0.0</mean><stddev>0.017</stddev></noise></x>
+          <y><noise type="gaussian"><mean>0.0</mean><stddev>0.017</stddev></noise></y>
+          <z><noise type="gaussian"><mean>0.0</mean><stddev>0.017</stddev></noise></z>
+        </linear_acceleration>
+      </imu>
+    </sensor>
+  </gazebo>
+
+  <!-- ======================== ÖN RGB-D KAMERA (640x480, 30 Hz) ======================== -->
+  <link name="front_camera_link">
+    <visual>
+      <origin xyz="0.0 0.0 0.0" rpy="0.0 0.0 0.0"/>
+      <geometry>
+        <box size="${camera_length} ${camera_width} ${camera_height}"/>
+      </geometry>
+      <material name="sensor_black"/>
+    </visual>
+
+    <collision>
+      <origin xyz="0.0 0.0 0.0" rpy="0.0 0.0 0.0"/>
+      <geometry>
+        <box size="${camera_length} ${camera_width} ${camera_height}"/>
+      </geometry>
+    </collision>
+
+    <xacro:inertial_box
+      mass="${camera_mass}"
+      x="${camera_length}"
+      y="${camera_width}"
+      z="${camera_height}">
+      <origin xyz="0.0 0.0 0.0" rpy="0.0 0.0 0.0"/>
+    </xacro:inertial_box>
+  </link>
+
+  <joint name="front_camera_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="front_camera_link"/>
+    <!-- Gövde ön yüzü, hafif aşağı eğimli (camera_pitch > 0) -->
+    <origin xyz="${camera_x} ${camera_y} ${camera_z}" rpy="0.0 ${camera_pitch} 0.0"/>
+  </joint>
+
+  <!-- REP-103 optik çerçeve: +Z ileri, +X sağ, +Y aşağı -->
+  <link name="front_camera_optical_link"/>
+
+  <joint name="front_camera_optical_joint" type="fixed">
+    <parent link="front_camera_link"/>
+    <child link="front_camera_optical_link"/>
+    <origin xyz="0.0 0.0 0.0" rpy="${-pi / 2.0} 0.0 ${-pi / 2.0}"/>
+  </joint>
+
+  <gazebo reference="front_camera_link">
+    <!-- Gazebo kamerası bağlı olduğu linkin +X yönüne bakar; mesaj frame_id'si optik çerçeveye yönlendirilir -->
+    <sensor name="front_camera_sensor" type="rgbd_camera">
+      <pose>0 0 0 0 0 0</pose>
+      <topic>front_camera</topic>
+      <update_rate>${camera_update_rate}</update_rate>
+      <gz_frame_id>front_camera_optical_link</gz_frame_id>
+      <always_on>true</always_on>
+      <visualize>true</visualize>
+      <camera>
+        <optical_frame_id>front_camera_optical_link</optical_frame_id>
+        <horizontal_fov>${camera_hfov}</horizontal_fov>
+        <image>
+          <width>${camera_width_px}</width>
+          <height>${camera_height_px}</height>
+          <format>R8G8B8</format>
+        </image>
+        <clip>
+          <near>${camera_clip_near}</near>
+          <far>${camera_clip_far}</far>
+        </clip>
+        <depth_camera>
+          <clip>
+            <near>${camera_clip_near}</near>
+            <far>${camera_clip_far}</far>
+          </clip>
+        </depth_camera>
+      </camera>
+    </sensor>
+  </gazebo>
+
+</robot>

@@ -1,0 +1,56 @@
+<?xml version="1.0"?>
+<!--
+  Amaç: Gazebo Harmonic üzerinde diferansiyel sürüş teker eklemlerini
+        gz_ros2_control/GazeboSimSystem üzerinden ros2_control'e bağlamak.
+        robot_description/urdf/robot.urdf.xacro tarafından xacro:include ile
+        çağrılır (kendi başına doğrudan include edilebilir blok).
+  Sahibi: control-viz-engineer (bkz. docs/DECISIONS.md D-004)
+  Bağlı olduğu kontrat: docs/INTERFACES.md §3 (joint isimleri), §5 (kontrol)
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- Donanım arayüzü: tahrik tekerleri hız komutlu, konum+hız geri bildirimli -->
+  <ros2_control name="GazeboSimSystem" type="system">
+    <hardware>
+      <plugin>gz_ros2_control/GazeboSimSystem</plugin>
+    </hardware>
+
+    <!--
+      Hız limiti hesabı:
+        v_max = 0.5 m/s, w_max = 1.5 rad/s, wheel_separation = 0.46 m, r = 0.08 m
+        Teker çizgisel hızı: 0.5 + 1.5 * (0.46 / 2) = 0.845 m/s
+        Teker açısal hızı:   0.845 / 0.08 ≈ 10.56 rad/s
+      Yaklaşık %40 güvenlik payı ile ±15.0 rad/s sınırı kullanılır.
+    -->
+    <joint name="left_wheel_joint">
+      <command_interface name="velocity">
+        <param name="min">-15.0</param>
+        <param name="max">15.0</param>
+      </command_interface>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+
+    <joint name="right_wheel_joint">
+      <command_interface name="velocity">
+        <param name="min">-15.0</param>
+        <param name="max">15.0</param>
+      </command_interface>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+  </ros2_control>
+
+  <!--
+    Gazebo Sim ros2_control sistem eklentisi:
+    controller_manager'ı simülasyon süreci içinde 100 Hz döngüsüyle başlatır
+    ve kontrolcü parametrelerini robot_control paketinden okur.
+  -->
+  <gazebo>
+    <plugin filename="libgz_ros2_control-system.so"
+            name="gz_ros2_control::GazeboSimROS2ControlPlugin">
+      <parameters>$(find robot_control)/config/controllers.yaml</parameters>
+    </plugin>
+  </gazebo>
+
+</robot>

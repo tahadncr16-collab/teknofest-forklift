@@ -1,0 +1,107 @@
+<?xml version="1.0"?>
+<!--
+  Amaç: Diferansiyel sürüş tahrik tekerleri (left/right_wheel_link) ve ön/arka sürtünmesiz sarhoş tekerler (caster).
+  Sahibi: sim-urdf-engineer
+  Kontrat: docs/INTERFACES.md §2, §3 (left_wheel_joint, right_wheel_joint, front/rear_caster_link)
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- ======================== TAHRİK TEKERİ MAKROSU ======================== -->
+  <!-- y_sign: sol teker için +1, sağ teker için -1 (REP-103: +y sol) -->
+  <xacro:macro name="drive_wheel" params="prefix y_sign">
+    <link name="${prefix}_wheel_link">
+      <!-- Dış lastik silindiri: Z eksenindeki silindir pi/2 X dönüşüyle Y (eksen) yönüne hizalanır -->
+      <visual>
+        <origin xyz="0.0 0.0 0.0" rpy="${pi / 2.0} 0.0 0.0"/>
+        <geometry>
+          <cylinder radius="${wheel_radius}" length="${wheel_width}"/>
+        </geometry>
+        <material name="wheel_dark"/>
+      </visual>
+
+      <!-- Jant göbeği: görsel denetimde teker dönüşünü ve yönünü netleştirmek için -->
+      <visual>
+        <origin xyz="0.0 ${y_sign * (wheel_width / 2.0 + 0.001)} 0.0" rpy="${pi / 2.0} 0.0 0.0"/>
+        <geometry>
+          <cylinder radius="${wheel_radius * 0.50}" length="0.004"/>
+        </geometry>
+        <material name="wheel_hub"/>
+      </visual>
+
+      <collision>
+        <origin xyz="0.0 0.0 0.0" rpy="${pi / 2.0} 0.0 0.0"/>
+        <geometry>
+          <cylinder radius="${wheel_radius}" length="${wheel_width}"/>
+        </geometry>
+      </collision>
+
+      <xacro:inertial_cylinder
+        mass="${wheel_mass}"
+        length="${wheel_width}"
+        radius="${wheel_radius}">
+        <origin xyz="0.0 0.0 0.0" rpy="${pi / 2.0} 0.0 0.0"/>
+      </xacro:inertial_cylinder>
+    </link>
+
+    <!-- Kontrat §3: continuous eklem, eksen y (+y etrafında pozitif dönüş robotu +x ileri götürür) -->
+    <joint name="${prefix}_wheel_joint" type="continuous">
+      <parent link="base_link"/>
+      <child link="${prefix}_wheel_link"/>
+      <origin xyz="0.0 ${y_sign * wheel_y_offset} 0.0" rpy="0.0 0.0 0.0"/>
+      <axis xyz="0 1 0"/>
+      <!-- Hafif eklem sönümlemesi yüksek frekanslı sayısal titreşimi engeller -->
+      <dynamics damping="0.1" friction="0.05"/>
+    </joint>
+
+    <gazebo reference="${prefix}_wheel_link">
+      <mu1>${wheel_mu1}</mu1>
+      <mu2>${wheel_mu2}</mu2>
+    </gazebo>
+  </xacro:macro>
+
+  <!-- Sol ve sağ tahrik tekerlerini oluştur -->
+  <xacro:drive_wheel prefix="left" y_sign="1"/>
+  <xacro:drive_wheel prefix="right" y_sign="-1"/>
+
+  <!-- ======================== SARHOŞ TEKER (CASTER) MAKROSU ======================== -->
+  <!-- x_sign: ön caster için +1, arka caster için -1 -->
+  <xacro:macro name="caster_wheel" params="prefix x_sign">
+    <link name="${prefix}_caster_link">
+      <visual>
+        <origin xyz="0.0 0.0 0.0" rpy="0.0 0.0 0.0"/>
+        <geometry>
+          <sphere radius="${caster_radius}"/>
+        </geometry>
+        <material name="caster_steel"/>
+      </visual>
+
+      <collision>
+        <origin xyz="0.0 0.0 0.0" rpy="0.0 0.0 0.0"/>
+        <geometry>
+          <sphere radius="${caster_radius}"/>
+        </geometry>
+      </collision>
+
+      <xacro:inertial_sphere mass="${caster_mass}" radius="${caster_radius}">
+        <origin xyz="0.0 0.0 0.0" rpy="0.0 0.0 0.0"/>
+      </xacro:inertial_sphere>
+    </link>
+
+    <!-- Kontrat §3: fixed eklem; küresel geometri + sıfıra yakın sürtünme ile serbest kayma -->
+    <joint name="${prefix}_caster_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="${prefix}_caster_link"/>
+      <origin xyz="${x_sign * caster_x_offset} 0.0 ${caster_z_offset}" rpy="0.0 0.0 0.0"/>
+    </joint>
+
+    <gazebo reference="${prefix}_caster_link">
+      <mu1>${caster_mu}</mu1>
+      <mu2>${caster_mu}</mu2>
+    </gazebo>
+  </xacro:macro>
+
+  <!-- Ön ve arka sarhoş tekerleri oluştur -->
+  <xacro:caster_wheel prefix="front" x_sign="1"/>
+  <xacro:caster_wheel prefix="rear" x_sign="-1"/>
+
+</robot>

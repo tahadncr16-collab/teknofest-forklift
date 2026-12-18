@@ -1,0 +1,88 @@
+# Amaç: controller_manager, joint_state_broadcaster ve diff_drive_controller
+#       parametrelerini tanımlamak (Faz 1 diferansiyel sürüş şasisi).
+# Sahibi: control-viz-engineer
+# Bağlı olduğu kontrat: docs/INTERFACES.md §2, §3, §4, §5
+
+controller_manager:
+  ros__parameters:
+    # 100 Hz kontrol döngüsü: Gazebo fizik adımıyla uyumlu ve
+    # diff_drive hız/ivme sınırlamasını akıcı çalıştıracak kadar hızlı.
+    update_rate: 100
+    use_sim_time: true
+
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+
+    diff_drive_controller:
+      type: diff_drive_controller/DiffDriveController
+
+diff_drive_controller:
+  ros__parameters:
+    use_sim_time: true
+
+    # Kontrat §3'teki sabit teker eklem isimleri (ros2_control.xacro ile birebir).
+    left_wheel_names: ["left_wheel_joint"]
+    right_wheel_names: ["right_wheel_joint"]
+
+    # Kontrat §2 geometrisi: teker yarıçapı 0.08 m, merkezden merkeze aralık 0.46 m.
+    wheel_separation: 0.46
+    wheel_radius: 0.08
+
+    # İdeal simülasyon tekerleri için çarpanlar 1.0; gerçek donanım kalibrasyonunda ayarlanır.
+    wheel_separation_multiplier: 1.0
+    left_wheel_radius_multiplier: 1.0
+    right_wheel_radius_multiplier: 1.0
+
+    # Odometri yayın hızı 50 Hz: kontrol döngüsünün yarısı, ros2-verify (50-100 Hz)
+    # ve Nav2 için yeterli; DDS trafiğini gereksiz yere ikiye katlamaz.
+    publish_rate: 50.0
+
+    # REP-105 TF zinciri: odom -> base_footprint (kontrat §3, §5).
+    odom_frame_id: odom
+    base_frame_id: base_footprint
+    tf_frame_prefix_enable: false
+
+    # Enkoder tabanlı odometri kovaryansı (Faz 1b'de EKF füzyonu için başlangıç değerleri).
+    # x, y, yaw belirsizlikleri küçük; kullanılmayan z/roll/pitch eksenleri sabit başlangıç değeri.
+    pose_covariance_diagonal: [0.001, 0.001, 0.001, 0.001, 0.001, 0.01]
+    twist_covariance_diagonal: [0.001, 0.001, 0.001, 0.001, 0.001, 0.01]
+
+    # Teker pozisyon geri bildiriminden kapalı çevrim odometri hesabı.
+    open_loop: false
+    position_feedback: true
+
+    # Faz 1'de odom -> base_footprint TF'ini diff_drive_controller yayınlar.
+    # Faz 1b'de robot_localization EKF devreye alındığında false yapılacaktır.
+    enable_odom_tf: true
+
+    # 0.5 s boyunca komut gelmezse robot güvenli biçimde durur (teleop/nav kopma koruması).
+    cmd_vel_timeout: 0.5
+    # Hız gürültüsünü yumuşatmak için 10 örneklik hareketli ortalama penceresi (100 ms @ 100 Hz).
+    velocity_rolling_window_size: 10
+
+    # Not: ROS 2 Jazzy diff_drive_controller (4.43.1) yalnızca geometry_msgs/TwistStamped
+    # kabul eder; use_stamped_vel parametresi kaldırıldığı için buraya eklenmez.
+
+    # Hız ve ivme limitleri (kontrat §5: 0.5 m/s lineer, 1.5 rad/s açısal).
+    # Jerk limiti Faz 1'de devre dışı: Jazzy'de deprecated has_jerk_limits yerine .NAN kullanılır.
+    linear:
+      x:
+        has_velocity_limits: true
+        max_velocity: 0.5
+        min_velocity: -0.5
+        has_acceleration_limits: true
+        max_acceleration: 1.0
+        max_deceleration: -1.0
+        max_jerk: .NAN
+        min_jerk: .NAN
+
+    angular:
+      z:
+        has_velocity_limits: true
+        max_velocity: 1.5
+        min_velocity: -1.5
+        has_acceleration_limits: true
+        max_acceleration: 2.5
+        max_deceleration: -2.5
+        max_jerk: .NAN
+        min_jerk: .NAN

@@ -1,0 +1,227 @@
+<?xml version="1.0" ?>
+<!--
+  Amaç: Faz 1 doğrulama ve sürüş testleri için 8x8 m duvarlı, 4 engelli Gazebo Harmonic test arenası.
+  Sahibi: sim-urdf-engineer
+  Kontrat: docs/INTERFACES.md §6 (dünya adı: test_arena; Physics, UserCommands, SceneBroadcaster, Sensors ogre2, Imu, Contact)
+-->
+<sdf version="1.9">
+  <world name="test_arena">
+
+    <!-- Fizik adımı 1 ms (1000 Hz): 100 Hz controller_manager ve 100 Hz IMU ile tam uyumlu kararlı entegrasyon -->
+    <physics name="1ms" type="ignored">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+
+    <!-- Kontrat §6: Gerekli Gazebo Harmonic sistem eklentileri -->
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <!-- Ogre2, gpu_lidar ve rgbd_camera için Gazebo Harmonic'in standart donanım/yazılım render motorudur -->
+      <render_engine>ogre2</render_engine>
+    </plugin>
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+    <plugin filename="gz-sim-contact-system" name="gz::sim::systems::Contact"/>
+
+    <scene>
+      <ambient>0.45 0.45 0.45 1.0</ambient>
+      <background>0.75 0.82 0.90 1.0</background>
+      <shadows>true</shadows>
+    </scene>
+
+    <!-- Güneş ışığı: görsel denetim ve RGB-D kamera kontrastı için üstten açılı yönlü ışık -->
+    <light type="directional" name="sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>0.85 0.85 0.85 1</diffuse>
+      <specular>0.2 0.2 0.2 1</specular>
+      <attenuation>
+        <range>1000</range>
+        <constant>0.9</constant>
+        <linear>0.01</linear>
+        <quadratic>0.001</quadratic>
+      </attenuation>
+      <direction>-0.5 0.1 -0.9</direction>
+    </light>
+
+    <!-- ======================== DÜZ ZEMİN (z = 0) ======================== -->
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>100 100</size>
+            </plane>
+          </geometry>
+          <surface>
+            <friction>
+              <ode>
+                <!-- Standart beton/depo zemini sürtünme katsayısı -->
+                <mu>1.0</mu>
+                <mu2>1.0</mu2>
+              </ode>
+            </friction>
+          </surface>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>100 100</size>
+            </plane>
+          </geometry>
+          <material>
+            <ambient>0.65 0.65 0.65 1</ambient>
+            <diffuse>0.70 0.70 0.70 1</diffuse>
+            <specular>0.1 0.1 0.1 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ======================== 8x8 m ARENA DUVARLARI ======================== -->
+    <!-- İç net alan 8.0 x 8.0 m (duvar merkezleri +-4.1 m, kalınlık 0.2 m, yükseklik 1.0 m) -->
+    <model name="arena_walls">
+      <static>true</static>
+
+      <!-- Kuzey duvarı (+x) -->
+      <link name="wall_north">
+        <pose>4.1 0 0.5 0 0 0</pose>
+        <collision name="collision">
+          <geometry><box><size>0.2 8.4 1.0</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>0.2 8.4 1.0</size></box></geometry>
+          <material>
+            <ambient>0.55 0.58 0.62 1</ambient>
+            <diffuse>0.60 0.63 0.67 1</diffuse>
+          </material>
+        </visual>
+      </link>
+
+      <!-- Güney duvarı (-x) -->
+      <link name="wall_south">
+        <pose>-4.1 0 0.5 0 0 0</pose>
+        <collision name="collision">
+          <geometry><box><size>0.2 8.4 1.0</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>0.2 8.4 1.0</size></box></geometry>
+          <material>
+            <ambient>0.55 0.58 0.62 1</ambient>
+            <diffuse>0.60 0.63 0.67 1</diffuse>
+          </material>
+        </visual>
+      </link>
+
+      <!-- Batı duvarı (+y) -->
+      <link name="wall_west">
+        <pose>0 4.1 0.5 0 0 0</pose>
+        <collision name="collision">
+          <geometry><box><size>8.0 0.2 1.0</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>8.0 0.2 1.0</size></box></geometry>
+          <material>
+            <ambient>0.55 0.58 0.62 1</ambient>
+            <diffuse>0.60 0.63 0.67 1</diffuse>
+          </material>
+        </visual>
+      </link>
+
+      <!-- Doğu duvarı (-y) -->
+      <link name="wall_east">
+        <pose>0 -4.1 0.5 0 0 0</pose>
+        <collision name="collision">
+          <geometry><box><size>8.0 0.2 1.0</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>8.0 0.2 1.0</size></box></geometry>
+          <material>
+            <ambient>0.55 0.58 0.62 1</ambient>
+            <diffuse>0.60 0.63 0.67 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ======================== 4 BASİT ENGEL (LiDAR + RGB-D DOĞRULAMA) ======================== -->
+    <!-- Robot (0,0) noktasında doğar; engeller doğma noktasından en az 2 m uzakta yerleştirilir -->
+
+    <!-- Engel 1: Ön-sol mavi kutu (RGB-D kamera doğrudan görür) -->
+    <model name="obstacle_box_1">
+      <static>true</static>
+      <pose>2.2 1.2 0.35 0 0 0.3</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><box><size>0.6 0.6 0.7</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>0.6 0.6 0.7</size></box></geometry>
+          <material>
+            <ambient>0.15 0.35 0.70 1</ambient>
+            <diffuse>0.20 0.45 0.80 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Engel 2: Ön-sağ kırmızı silindir (RGB-D ve LiDAR için yuvarlak profil) -->
+    <model name="obstacle_cylinder_1">
+      <static>true</static>
+      <pose>2.0 -1.5 0.40 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><cylinder><radius>0.30</radius><length>0.80</length></cylinder></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><cylinder><radius>0.30</radius><length>0.80</length></cylinder></geometry>
+          <material>
+            <ambient>0.75 0.20 0.15 1</ambient>
+            <diffuse>0.85 0.25 0.20 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Engel 3: Arka-sol yeşil kutu -->
+    <model name="obstacle_box_2">
+      <static>true</static>
+      <pose>-2.1 1.8 0.30 0 0 -0.2</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><box><size>0.8 0.5 0.6</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>0.8 0.5 0.6</size></box></geometry>
+          <material>
+            <ambient>0.15 0.60 0.25 1</ambient>
+            <diffuse>0.20 0.70 0.30 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Engel 4: Arka-sağ sarı silindir -->
+    <model name="obstacle_cylinder_2">
+      <static>true</static>
+      <pose>-1.8 -2.0 0.45 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><cylinder><radius>0.25</radius><length>0.90</length></cylinder></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><cylinder><radius>0.25</radius><length>0.90</length></cylinder></geometry>
+          <material>
+            <ambient>0.80 0.70 0.15 1</ambient>
+            <diffuse>0.90 0.80 0.20 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+  </world>
+</sdf>

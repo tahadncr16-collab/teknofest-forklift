@@ -1,0 +1,36 @@
+<?xml version="1.0" ?>
+<!--
+  Amaç: Çok açılı görsel denetim için statik, çarpışmasız, kütlesiz 1280x720 Gazebo gözlem kamerası.
+  Sahibi: visual-inspector
+  Kontrat: docs/INTERFACES.md §6 (test_arena), .agents/skills/visual-inspection/SKILL.md
+-->
+<sdf version="1.9">
+  <model name="inspector_camera">
+    <!-- Statik model: fizik motorundan etkilenmez, yalnızca set_pose servisi ile konumlandırılır -->
+    <static>true</static>
+    <link name="camera_link">
+      <gravity>false</gravity>
+      <!-- Çarpışma (collision) ve görsel (visual) bilinçli olarak eklenmez: robotla çarpışmamalı ve sahneye gölge düşürmemeli -->
+      <sensor name="inspector_camera" type="camera">
+        <always_on>true</always_on>
+        <!-- 10 Hz: 1280x720 Ogre2 render yükünü düşük tutarken 1 sn bekleme sonrası taze kare garantiler -->
+        <update_rate>10</update_rate>
+        <visualize>false</visualize>
+        <topic>/inspector_camera/image</topic>
+        <camera>
+          <!-- 60 derece yatay görüş alanı: 1.5-3.0 m mesafeden 0.6 m robotu perspektif bozulması olmadan kadraja alır -->
+          <horizontal_fov>1.04719755</horizontal_fov>
+          <image>
+            <width>1280</width>
+            <height>720</height>
+            <format>R8G8B8</format>
+          </image>
+          <clip>
+            <near>0.05</near>
+            <far>50.0</far>
+          </clip>
+        </camera>
+      </sensor>
+    </link>
+  </model>
+</sdf>
