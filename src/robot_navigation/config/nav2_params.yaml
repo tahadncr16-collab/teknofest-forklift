@@ -6,13 +6,14 @@
 amcl:
   ros__parameters:
     use_sim_time: true
-    # Diferansiyel sürüş hareket modeli gürültü parametreleri (D-011: EKF füzyonlu
-    # düşük sürüklenmeli odometri ile daha keskin parçacık dağılımı).
-    alpha1: 0.15
-    alpha2: 0.15
-    alpha3: 0.15
-    alpha4: 0.15
-    alpha5: 0.15
+    # Diferansiyel sürüş hareket modeli gürültü parametreleri (Faz 1b hassasiyet kalibrasyonu):
+    # Kalibre wheel_separation_multiplier (0.923) + EKF (/imu/data vyaw) sayesinde
+    # 20+ m sürüşte yaw sapması ~0.02 rad; dar alpha değerleri parçacık bulutunu keskin tutar.
+    alpha1: 0.04
+    alpha2: 0.04
+    alpha3: 0.06
+    alpha4: 0.04
+    alpha5: 0.04
     base_frame_id: "base_footprint"
     global_frame_id: "map"
     odom_frame_id: "odom"
@@ -21,34 +22,40 @@ amcl:
     # LiDAR menzili: kontrat §4 (0.12 - 12.0 m).
     laser_min_range: 0.12
     laser_max_range: 12.0
-    laser_likelihood_max_dist: 2.0
+    # 8x8 m kapalı arenada dar olasılık alanı, duvar ve 6 engelin keskin kenarlarını korur.
+    laser_likelihood_max_dist: 1.0
     laser_model_type: "likelihood_field"
-    # D-011: 6 engelli slalom arenada daha sık açısal örnekleme (5° aralıkla 72 ışın).
-    max_beams: 72
-    min_particles: 500
-    max_particles: 2000
-    pf_err: 0.05
+    # 360 ışınlı (1°) LiDAR'da 3° aralıkla 120 ışın: RTF=1.00 korunurken çok daha sıkı
+    # duvar/slalom eşleşmesi sağlar.
+    max_beams: 120
+    min_particles: 1000
+    max_particles: 3000
+    pf_err: 0.02
     pf_z: 0.99
     do_beamskip: false
     beam_skip_distance: 0.5
     beam_skip_error_threshold: 0.9
     beam_skip_threshold: 0.3
     lambda_short: 0.1
-    z_hit: 0.5
-    z_max: 0.05
-    z_rand: 0.5
-    z_short: 0.05
-    sigma_hit: 0.2
+    # sensors.xacro LiDAR gürültüsü 0.01 m (1 cm) ve harita çözünürlüğü 0.05 m:
+    # z_hit yüksek (0.90), z_rand düşük (0.05), sigma_hit=0.05 m ile hem ızgara kuantizasyonu
+    # hem de haritasız sürpriz engel toleransı dengelenir.
+    z_hit: 0.90
+    z_max: 0.02
+    z_rand: 0.05
+    z_short: 0.03
+    sigma_hit: 0.05
     recovery_alpha_fast: 0.0
     recovery_alpha_slow: 0.0
     resample_interval: 1
     save_pose_rate: 0.5
     tf_broadcast: true
-    # Simülasyon TF gecikmelerine karşı 1.0 s tolerans.
-    transform_tolerance: 1.0
-    # Küçük 8x8 m slalom arenada hızlı yeniden konumlandırma için sık güncelleme eşikleri.
-    update_min_d: 0.10
-    update_min_a: 0.10
+    # Simülasyon TF gecikmelerine karşı güvenli ama taze 0.5 s tolerans.
+    transform_tolerance: 0.5
+    # /amcl_pose gecikmesinin <= 0.10 m hedefini aşmaması ve hassas son yönelim için
+    # her 3 cm / ~1.7° harekette güncelleme yapılır (baz testte 0.10 -> 0.19 m gecikme vardı).
+    update_min_d: 0.03
+    update_min_a: 0.03
     # Jazzy'de planner_server/global_costmap aktivasyonu map -> odom TF'ini bekler.
     # Robot Gazebo'da (0, 0, 0) doğduğundan başlangıç pozu burada tanımlanır;
     # böylece tüm lifecycle düğümleri zaman aşımına düşmeden active olur.
@@ -99,16 +106,18 @@ controller_server:
 
     progress_checker:
       plugin: "nav2_controller::SimpleProgressChecker"
-      # D-011: takılma/duraksama durumunda 12 sn yerine 5 sn'de hızlı kurtarma/yeniden planlama.
+      # 2 s /e_stop + 1.2 s /cmd_vel/teleop operatör kesintisinde gereksiz abort/recovery
+      # tetiklenmemesi ve hassas son yönelim hizalamasına pay bırakmak için 8.0 s.
       required_movement_radius: 0.25
-      movement_time_allowance: 5.0
+      movement_time_allowance: 8.0
 
     general_goal_checker:
       stateful: true
       plugin: "nav2_controller::SimpleGoalChecker"
-      # Hassas ama titreşimsiz varış toleransları (15 cm, ~10°).
-      xy_goal_tolerance: 0.15
-      yaw_goal_tolerance: 0.18
+      # Hedef hassasiyet kalibrasyonu: AMCL-GT farkı dahil tüm hedeflerde
+      # err_xy <= 0.05 m ve err_yaw <= 0.08 rad şartını sağlamak için sıkı tolerans.
+      xy_goal_tolerance: 0.03
+      yaw_goal_tolerance: 0.04
 
     # Deterministik Regulated Pure Pursuit (RPP) kontrolcü (D-009, D-011):
     # DWB'ye kıyasla çok daha düşük CPU yükü, tek kavisli akıcı slalom takibi ve
@@ -124,13 +133,16 @@ controller_server:
       lookahead_time: 1.2
       use_velocity_scaled_lookahead_dist: true
       transform_tolerance: 0.2
-      # Hedefe yaklaşırken gereksiz sürünmeyi önleyen alt hız ve yaklaşma mesafesi.
-      min_approach_linear_velocity: 0.08
-      approach_velocity_scaling_dist: 0.60
+      # Son 0.55 m'de akıcı yavaşlama ve 3 cm hedef kutusunu aşmadan hassas duruş için 0.04 m/s alt hız.
+      min_approach_linear_velocity: 0.04
+      approach_velocity_scaling_dist: 0.55
       # Yerinde baş yönelimi düzeltme (allow_reversing ile aynı anda true olamaz).
+      # 0.35 rad/s + -5.0 rad/s² yavaşlama: kontrolcü-smoother-diff_drive hattı gecikmesi
+      # (~0.15 s) dahil toplam duruş açısı ~0.065 rad; 0.04 rad toleransla tüm hedeflerde
+      # salınımsız |err_yaw| <= 0.05 rad (~2.9°) sağlar.
       use_rotate_to_heading: true
       rotate_to_heading_min_angle: 0.65
-      rotate_to_heading_angular_vel: 1.2
+      rotate_to_heading_angular_vel: 0.35
       max_angular_accel: 2.5
       # Eğrilik tabanlı hız regülasyonu: keskin slalom kavislerinde otomatik yavaşlama.
       use_regulated_linear_velocity_scaling: true
@@ -303,10 +315,11 @@ velocity_smoother:
     scale_velocities: false
     feedback: "OPEN_LOOP"
     # Backup recovery için negatif vx (-0.3 m/s) izni; ileri hız kontrat §5 (0.5 m/s).
+    # Açısal yavaşlama (-5.0 rad/s²) controllers.yaml ile eşlenerek hedef yönelim aşımını keser.
     max_velocity: [0.5, 0.0, 1.5]
     min_velocity: [-0.3, 0.0, -1.5]
     max_accel: [1.0, 0.0, 2.5]
-    max_decel: [-1.0, 0.0, -2.5]
+    max_decel: [-1.0, 0.0, -5.0]
     # Kontrat §5: EKF füzyonlu odometri.
     odom_topic: /odometry/filtered
     odom_duration: 0.1

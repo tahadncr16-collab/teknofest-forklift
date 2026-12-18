@@ -93,6 +93,8 @@ diff_drive_controller:
         min_velocity: -1.5
         has_acceleration_limits: true
         max_acceleration: 2.5
-        max_deceleration: -2.5
+        # Hassas hedef yönelimi duruşunda açısal aşımı önlemek için -5.0 rad/s²
+        # (I_z≈0.65 kg·m² için τ≈3.25 N·m, teker başı ~14 N << 73 N sürtünme sınırı).
+        max_deceleration: -5.0
         max_jerk: .NAN
         min_jerk: .NAN

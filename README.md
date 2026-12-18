@@ -41,4 +41,5 @@ ros2 run robot_control wasd_teleop
 # Doğrulama testleri (headless)
 bash tests/smoke_test.sh
 bash tests/nav_smoke_test.sh
+bash tests/nav_stress_test.sh   # 5/5 hedef (<=5 cm, <=0.08 rad), sürpriz engel, E-stop+teleop, AMCL <=10 cm
 ```

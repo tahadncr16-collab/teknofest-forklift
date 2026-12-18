@@ -68,4 +68,8 @@ ROS_DOMAIN_ID=13 GZ_PARTITION=qa bash tests/smoke_test.sh
 
 # Faz 1b / D-011 Nav2 (RPP) süre eşikli slalom + haritasız sürpriz engel + /e_stop testi
 ROS_DOMAIN_ID=13 GZ_PARTITION=qa bash tests/nav_smoke_test.sh
+
+# Faz 1b hassasiyet ve stres testi (5 ardışık hedef AMCL/GT toleransı, haritasız kutu,
+# seyirde 2 s /e_stop + 1.2 s teleop kesintisi ve ~5 Hz sürekli AMCL-GT sapma ölçümü)
+ROS_DOMAIN_ID=13 GZ_PARTITION=qa bash tests/nav_stress_test.sh
 ```

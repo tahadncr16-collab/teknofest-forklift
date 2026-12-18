@@ -95,7 +95,7 @@ Joint isimleri sabittir: `left_wheel_joint`, `right_wheel_joint`. `ros2_control.
   - Kayıtlı harita yolu: `robot_navigation/maps/test_arena.yaml` + `test_arena.pgm`.
 - **Nav2 + AMCL (`robot_navigation/config/nav2_params.yaml`):**
   - `map_server` kayıtlı haritayı yayınlar; `amcl` (`/scan` + TF `odom -> base_footprint`) `map -> odom` TF'ini yayınlar.
-  - `controller_server` (`RegulatedPurePursuitController`, D-011), `bt_navigator`, `velocity_smoother` odometri kaynağı olarak `/odometry/filtered` kullanır; `collision_monitor` `time_before_collision: 0.45 s`, `progress_checker` `movement_time_allowance: 5.0 s`.
+  - `controller_server` (`RegulatedPurePursuitController`, D-011/D-012), `bt_navigator`, `velocity_smoother` odometri kaynağı olarak `/odometry/filtered` kullanır; `collision_monitor` `time_before_collision: 0.45 s`, `progress_checker` `movement_time_allowance: 8.0 s`, `goal_checker` `0.03 m / 0.04 rad` (`err_xy ≤ 0.05 m`, `err_yaw ≤ 0.08 rad`, AMCL vs GT `≤ 0.10 m`).
   - `robot_navigation` launch arayüzleri:
     - `ekf.launch.py` (`use_sim_time:=true`)
     - `slam.launch.py` (`use_sim_time:=true`)
