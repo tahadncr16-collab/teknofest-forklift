@@ -103,6 +103,15 @@ def generate_launch_description():
         ],
     )
 
+    # e_stop_guard: /e_stop=true anında sıfır gecikmeli fren komutunu /cmd_vel/e_stop'a basar.
+    e_stop_guard_node = Node(
+        package='robot_control',
+        executable='e_stop_guard',
+        name='e_stop_guard',
+        output='screen',
+        parameters=[{'use_sim_time': use_sim_time}],
+    )
+
     return LaunchDescription([
         use_sim_time_arg,
         controllers_file_arg,
@@ -112,4 +121,5 @@ def generate_launch_description():
         joint_state_broadcaster_spawner,
         start_diff_drive_after_jsb,
         twist_mux_node,
+        e_stop_guard_node,
     ])

@@ -11,8 +11,10 @@ install(DIRECTORY config launch
   DESTINATION share/${PROJECT_NAME}
 )
 
-# WASD ve ok tuşlarıyla TwistStamped teleop aracı (ros2 run robot_control wasd_teleop)
-install(PROGRAMS scripts/wasd_teleop
+# Teleop ve aktif E-stop fren güvenlik düğümleri
+install(PROGRAMS
+  scripts/wasd_teleop
+  scripts/e_stop_guard
   DESTINATION lib/${PROJECT_NAME}
 )
 

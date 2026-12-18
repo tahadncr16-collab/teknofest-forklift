@@ -12,8 +12,8 @@ TEKNOFEST otonom lojistik forklift robotunun (Faz 1 diferansiyel sürüşlü tem
 - `urdf/properties.xacro` — Tüm geometrik ölçüler, kütleler, sürtünme ve sensör sabitleri
 - `urdf/inertial_macros.xacro` — Kutu, silindir ve küre için analitik atalet makroları
 - `urdf/base.xacro` — `base_footprint` → `base_link` şasi tanımı
-- `urdf/wheels.xacro` — `left_wheel_link`, `right_wheel_link`, `front_caster_link`, `rear_caster_link`
-- `urdf/sensors.xacro` — 2D LiDAR (`gpu_lidar`), IMU (`imu`) ve ön RGB-D kamera (`rgbd_camera`)
+- `urdf/wheels.xacro` — `left_wheel_link`, `right_wheel_link` (`mu=1.2`), `front_caster_link`, `rear_caster_link` (`mu=0.001`)
+- `urdf/sensors.xacro` — 2D LiDAR (`gpu_lidar`), IMU (`imu`) ve ön RGB-D kamera (`rgbd_camera`); Gazebo GUI render yükünü azaltmak için `<visualize>false</visualize>` (bkz. D-011)
 - `urdf/mounts.xacro` — Faz 2 (`forklift_mount_link`) ve Faz 3 (`turret_mount_link`) görselsiz montaj çerçeveleri
 - `urdf/ros2_control.xacro` — *(Sahiplik: `control-viz-engineer`, bkz. D-004)*
 - `launch/rsp.launch.py` — Xacro'yu derleyip `robot_state_publisher` düğümünü başlatır

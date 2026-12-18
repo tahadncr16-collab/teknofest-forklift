@@ -1,8 +1,8 @@
 # Amaç: Faz 1b SLAM ve Nav2+AMCL için RViz2 görselleştirme profili.
-#       Fixed Frame: map; harita, costmap'ler, rotalar, AMCL, EKF odometri,
-#       LiDAR, TF, RobotModel ve ön kamera ekranlarını içerir.
+#       Fixed Frame: map; harita, costmap'ler, global rota + RPP ileri bakış yayı
+#       (/lookahead_collision_arc), AMCL, EKF odometri, LiDAR, TF, RobotModel ve ön kamera.
 # Sahibi: control-viz-engineer
-# Bağlı olduğu kontrat: docs/INTERFACES.md §3 (TF), §4 (topic'ler), §5
+# Bağlı olduğu kontrat: docs/INTERFACES.md §3 (TF), §4 (topic'ler), §5; docs/DECISIONS.md D-011
 Panels:
   - Class: rviz_common/Displays
     Help Height: 78
@@ -144,7 +144,7 @@ Visualization Manager:
       Length: 0.2
       Line Style: Lines
       Line Width: 0.05
-      Name: Local Path
+      Name: RPP Lookahead Arc
       Offset:
         X: 0
         Y: 0
@@ -160,7 +160,7 @@ Visualization Manager:
         Filter size: 10
         History Policy: Keep Last
         Reliability Policy: Reliable
-        Value: /local_plan
+        Value: /lookahead_collision_arc
       Value: true
     - Alpha: 0.7
       Arrow Length: 0.2

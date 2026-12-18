@@ -1,15 +1,16 @@
 <?xml version="1.0" ?>
 <!--
-  Amaç: Faz 1 doğrulama ve sürüş testleri için 8x8 m duvarlı, 4 engelli Gazebo Harmonic test arenası.
+  Amaç: D-011 slalom/koridor düzeninde 8x8 m duvarlı, 6 sabit engelli ve 500 Hz fizik adımlı Gazebo Harmonic test arenası.
   Sahibi: sim-urdf-engineer
-  Kontrat: docs/INTERFACES.md §6 (dünya adı: test_arena; Physics, UserCommands, SceneBroadcaster, Sensors ogre2, Imu, Contact)
+  Kontrat: docs/INTERFACES.md §6 (dünya adı: test_arena; 6 slalom engeli; 0.002 s fizik adımı; Physics, UserCommands, SceneBroadcaster, Sensors ogre2, Imu, Contact); docs/DECISIONS.md D-011
 -->
 <sdf version="1.9">
   <world name="test_arena">
 
-    <!-- Fizik adımı 1 ms (1000 Hz): 100 Hz controller_manager ve 100 Hz IMU ile tam uyumlu kararlı entegrasyon -->
-    <physics name="1ms" type="ignored">
-      <max_step_size>0.001</max_step_size>
+    <!-- Fizik adımı 2 ms (500 Hz, D-011): 100 Hz controller_manager ve 100 Hz IMU'nun tam 5 katı;
+         kararlı temas entegrasyonunu korurken simülasyon CPU yükünü düşürüp RTF'yi artırır -->
+    <physics name="2ms" type="ignored">
+      <max_step_size>0.002</max_step_size>
       <real_time_factor>1.0</real_time_factor>
     </physics>
 
@@ -148,19 +149,21 @@
       </link>
     </model>
 
-    <!-- ======================== 4 BASİT ENGEL (LiDAR + RGB-D DOĞRULAMA) ======================== -->
-    <!-- Robot (0,0) noktasında doğar; engeller doğma noktasından en az 2 m uzakta yerleştirilir -->
+    <!-- ======================== 6 SLALOM / KORİDOR ENGELİ (D-011) ======================== -->
+    <!-- Robot (0,0) noktasında doğar; doğma noktası etrafı açık bırakılarak her ana yönde
+         gerçekçi engelden kaçınma ve koridor/slalom manevrası gerektiren 6 sabit engel yerleştirilir.
+         Tüm engeller LiDAR düzleminin (z = 0.30 m) oldukça üzerinde (0.65-0.90 m) yüksekliğe sahiptir. -->
 
-    <!-- Engel 1: Ön-sol mavi kutu (RGB-D kamera doğrudan görür) -->
+    <!-- Engel 1: Mavi slalom kutusu — (1.55, 0.25, 0.375), 0.60 x 0.55 x 0.75 m, yaw 0.20 -->
     <model name="obstacle_box_1">
       <static>true</static>
-      <pose>2.2 1.2 0.35 0 0 0.3</pose>
+      <pose>1.55 0.25 0.375 0 0 0.20</pose>
       <link name="link">
         <collision name="collision">
-          <geometry><box><size>0.6 0.6 0.7</size></box></geometry>
+          <geometry><box><size>0.60 0.55 0.75</size></box></geometry>
         </collision>
         <visual name="visual">
-          <geometry><box><size>0.6 0.6 0.7</size></box></geometry>
+          <geometry><box><size>0.60 0.55 0.75</size></box></geometry>
           <material>
             <ambient>0.15 0.35 0.70 1</ambient>
             <diffuse>0.20 0.45 0.80 1</diffuse>
@@ -169,10 +172,10 @@
       </link>
     </model>
 
-    <!-- Engel 2: Ön-sağ kırmızı silindir (RGB-D ve LiDAR için yuvarlak profil) -->
+    <!-- Engel 2: Kırmızı silindir — (2.20, -1.70, 0.40), r=0.30, h=0.80 m -->
     <model name="obstacle_cylinder_1">
       <static>true</static>
-      <pose>2.0 -1.5 0.40 0 0 0</pose>
+      <pose>2.20 -1.70 0.40 0 0 0</pose>
       <link name="link">
         <collision name="collision">
           <geometry><cylinder><radius>0.30</radius><length>0.80</length></cylinder></geometry>
@@ -187,16 +190,34 @@
       </link>
     </model>
 
-    <!-- Engel 3: Arka-sol yeşil kutu -->
-    <model name="obstacle_box_2">
+    <!-- Engel 3: Turkuaz/yeşil raf bariyeri — (0.20, 2.15, 0.425), 1.20 x 0.45 x 0.85 m, yaw 0.0 -->
+    <model name="obstacle_aisle_1">
       <static>true</static>
-      <pose>-2.1 1.8 0.30 0 0 -0.2</pose>
+      <pose>0.20 2.15 0.425 0 0 0.0</pose>
       <link name="link">
         <collision name="collision">
-          <geometry><box><size>0.8 0.5 0.6</size></box></geometry>
+          <geometry><box><size>1.20 0.45 0.85</size></box></geometry>
         </collision>
         <visual name="visual">
-          <geometry><box><size>0.8 0.5 0.6</size></box></geometry>
+          <geometry><box><size>1.20 0.45 0.85</size></box></geometry>
+          <material>
+            <ambient>0.10 0.55 0.55 1</ambient>
+            <diffuse>0.15 0.68 0.65 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Engel 4: Yeşil kutu — (-2.00, 1.55, 0.35), 0.70 x 0.55 x 0.70 m, yaw -0.25 -->
+    <model name="obstacle_box_2">
+      <static>true</static>
+      <pose>-2.00 1.55 0.35 0 0 -0.25</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><box><size>0.70 0.55 0.70</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>0.70 0.55 0.70</size></box></geometry>
           <material>
             <ambient>0.15 0.60 0.25 1</ambient>
             <diffuse>0.20 0.70 0.30 1</diffuse>
@@ -205,19 +226,37 @@
       </link>
     </model>
 
-    <!-- Engel 4: Arka-sağ sarı silindir -->
+    <!-- Engel 5: Sarı slalom silindiri — (-1.35, -0.55, 0.45), r=0.28, h=0.90 m -->
     <model name="obstacle_cylinder_2">
       <static>true</static>
-      <pose>-1.8 -2.0 0.45 0 0 0</pose>
+      <pose>-1.35 -0.55 0.45 0 0 0</pose>
       <link name="link">
         <collision name="collision">
-          <geometry><cylinder><radius>0.25</radius><length>0.90</length></cylinder></geometry>
+          <geometry><cylinder><radius>0.28</radius><length>0.90</length></cylinder></geometry>
         </collision>
         <visual name="visual">
-          <geometry><cylinder><radius>0.25</radius><length>0.90</length></cylinder></geometry>
+          <geometry><cylinder><radius>0.28</radius><length>0.90</length></cylinder></geometry>
           <material>
             <ambient>0.80 0.70 0.15 1</ambient>
             <diffuse>0.90 0.80 0.20 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Engel 6: Turuncu/gri köşe kutusu — (-2.20, -2.35, 0.325), 0.75 x 0.50 x 0.65 m, yaw 0.35 -->
+    <model name="obstacle_box_3">
+      <static>true</static>
+      <pose>-2.20 -2.35 0.325 0 0 0.35</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><box><size>0.75 0.50 0.65</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>0.75 0.50 0.65</size></box></geometry>
+          <material>
+            <ambient>0.65 0.42 0.25 1</ambient>
+            <diffuse>0.78 0.50 0.30 1</diffuse>
           </material>
         </visual>
       </link>

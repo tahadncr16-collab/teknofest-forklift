@@ -25,7 +25,7 @@ Ajanlar commit atmaz; coordinator doğrulanmış işi Conventional Commits ile k
 Faz 1'de gövde üstü ön-orta. Faz 3'te taret LiDAR'ın arka sektörünü kapatabilir; o fazda yeniden değerlendirilecek (gerekirse LiDAR ön tampon seviyesine iner ve arka sektör maskelenir).
 
 ## D-008 Ajan modelleri
-coordinator: Gemini Neon (High) — Faz 0'ı Claude Opus 5.5 kurdu, kota nedeniyle devredildi (bkz. `docs/PHASE1_PLAN.md`) · sim-urdf: Gemini Neon · control-viz: Gemini Helium (High) · qa-bringup: Gemini Helium · visual-inspector: Gemini Neon.
+coordinator: Gemini Neon (High) — Faz 0'ı Claude Opus 5.5 kurdu, kota nedeniyle devredildi (bkz. `docs/PHASE1_PLAN.md`) · Tüm aktif işçi ajanlar performans ve mimari kalite için **High** katmanına yükseltildi (2026-12-19): `sim-urdf-engineer`: Gemini Neon (High) · `control-viz-engineer`: Gemini Helium (High) · `qa-bringup-engineer`: Gemini Helium (High) · `visual-inspector`: Gemini Neon (High).
 
 ## D-009 (2026-12-18) AI'sız (klasik deterministik) tam otonom mimari
 Tam otonom forklift sistemi varsayılan olarak derin öğrenme (AI) olmadan, klasik ve deterministik robotik algoritmalarla kurulur:
@@ -40,3 +40,9 @@ Faz 2 ve sonrası için iki yeni uzman ajan rolü tanımlandı:
 - `perception-engineer` (`src/robot_perception/`, `ROS_DOMAIN_ID=15`, `GZ_PARTITION=perception`) — klasik görsel/derinlik algılama.
 - `mission-engineer` (`src/robot_mission/`, `ROS_DOMAIN_ID=16`, `GZ_PARTITION=mission`) — görsel hizalama, görev ağacı ve sistem orkestrasyonu.
 Gerekçe: Mevcut 4 işçinin kapsamını dağıtmadan tek sorumluluk ve sıfır dosya çakışması kuralını korumak. Faz 1b mevcut 5'li kadroyla (coordinator + 4 işçi) yürütülür; yeni roller Faz 2'de devreye alınır.
+
+## D-011 (2026-12-19) Faz 1b Performans, Mimari ve Slalom Arena İyileştirmesi
+Baş mühendis (coordinator) kod tabanı denetimi sonucunda şu deterministik performans ve navigasyon iyileştirmeleri kararlaştırıldı:
+- **Gazebo / Köprü Performansı:** `ros_gz_bridge` içinde ağır kamera/derinlik/nokta bulutu topic'lerine (`lazy: true`) eklenir (abone yokken sıfır serileştirme maliyeti); `test_arena.sdf` fizik adımı `0.002 s` (500 Hz, 100 Hz kontrolcü/IMU'nun 5 katı) ile RTF ~%75 → ~%95+ hedeflenir; `sensors.xacro` gereksiz Gazebo içi `<visualize>false</visualize>` yapılır; teker/caster SDF sürtünme çevirisi doğrulanır.
+- **Nav2 Kontrolcü Yükseltmesi:** Klasik DWB yerine diferansiyel sürüşte çok daha düşük CPU'lu, titreşimsiz ve dar koridor dostu deterministik `RegulatedPurePursuitController` (RPP) kullanılır; `collision_monitor` `time_before_collision: 0.45 s`, `progress_checker` `movement_time_allowance: 6.0 s`, `inflation_radius: 0.50 m` + `cost_scaling_factor: 5.0` ile gereksiz erken duraksama ve 12 sn'lik recovery kilidi giderilir.
+- **Slalom `test_arena` Düzeni:** 4 köşe engeli yerine doğma noktası `(0,0)` temiz kalacak şekilde 6 kademeli engel (slalom + depo koridoru düzeni) yerleştirilir; robot her ana yönde gerçek, akıcı engelden kaçınma manevrası yapmak zorunda kalır.

@@ -7,8 +7,9 @@ Diferansiyel sürüş kontrolcü yapılandırmasını (`ros2_control`), hız kom
 
 ## İçerik
 - `config/controllers.yaml`: `controller_manager` (100 Hz), `joint_state_broadcaster` ve `diff_drive_controller` parametreleri.
-- `config/twist_mux.yaml`: `TwistStamped` tabanlı hız giriş öncelikleri (`e_stop` > `teleop` > `docking` > `nav`).
-- `launch/control.launch.py`: Önce `joint_state_broadcaster`, ardından `diff_drive_controller` (`~/odom → /odom` ve `~/cmd_vel → /cmd_vel` remap ile) ve `twist_mux` (`/cmd_vel_out → /cmd_vel`) başlatır.
+- `config/twist_mux.yaml`: `TwistStamped` tabanlı hız giriş öncelikleri (`e_stop_brake` 255 > `e_stop` kilidi 250 > `teleop` 100 > `docking` 50 > `nav` 10).
+- `launch/control.launch.py`: Önce `joint_state_broadcaster`, ardından `diff_drive_controller` (`~/odom → /odom` ve `~/cmd_vel → /cmd_vel` remap ile), `twist_mux` (`/cmd_vel_out → /cmd_vel`) ve `e_stop_guard` başlatır.
+- `scripts/e_stop_guard`: `/e_stop=true` olduğu sürece 20 Hz hızında `/cmd_vel/e_stop` topic'ine güncel sim-time damgalı sıfır `TwistStamped` yayınlayarak sıfır gecikmeli aktif frenleme sağlar.
 - `scripts/wasd_teleop`: WASD ve ok tuşlarıyla `use_sim_time:=true` ve `TwistStamped` uyumlu terminal sürüş aracı (`ros2 run robot_control wasd_teleop`).
 
 > İlgili donanım arayüzü `src/robot_description/urdf/ros2_control.xacro` dosyasındadır (`control-viz-engineer` sahipliğinde).
@@ -34,10 +35,11 @@ ros2 launch robot_control control.launch.py
 | `/joint_states` | `sensor_msgs/JointState` | Yayın | `joint_state_broadcaster` |
 | `/odom` | `nav_msgs/Odometry` | Yayın | `diff_drive_controller` (`~/odom` remap, `odom → base_footprint`, ham teker odometrisi) |
 | `/tf` | `tf2_msgs/TFMessage` | Yayınlamaz | Faz 1b'de `enable_odom_tf: false`; `odom → base_footprint` TF'i EKF'ten gelir |
+| `/cmd_vel/e_stop` | `geometry_msgs/TwistStamped` | Yayın / Dinleme | `e_stop_guard` çıkışı → `twist_mux` öncelik 255 (aktif fren) |
 | `/cmd_vel/teleop` | `geometry_msgs/TwistStamped` | Dinleme | `twist_mux` öncelik 100 |
 | `/cmd_vel/docking` | `geometry_msgs/TwistStamped` | Dinleme | `twist_mux` öncelik 50 |
 | `/cmd_vel/nav` | `geometry_msgs/TwistStamped` | Dinleme | `twist_mux` öncelik 10 |
-| `/e_stop` | `std_msgs/Bool` | Dinleme | `twist_mux` kilit, öncelik 255 (`true` = dur) |
+| `/e_stop` | `std_msgs/Bool` | Dinleme | `twist_mux` kilit, öncelik 250 (`true` = tüm sürüş girişlerini kilitle) + `e_stop_guard` tetikleyici |
 | `/cmd_vel` | `geometry_msgs/TwistStamped` | Yayın / Dinleme | `twist_mux` çıkışı → `diff_drive_controller` (`~/cmd_vel` remap) |
 
 ## Hızlı Test
@@ -56,3 +58,5 @@ ros2 topic pub --once /e_stop std_msgs/msg/Bool "{data: true}"
 ## Önemli Teknik Notlar
 - **Jazzy `TwistStamped`:** `diff_drive_controller 4.43.1` yalnızca `TwistStamped` kabul eder (`use_stamped_vel` parametresi kaldırılmıştır). Kurulu `twist_mux 4.5.0` sürümü `use_stamped: true` ile doğrudan `TwistStamped` desteklediği için ek bir `twist_stamper` düğümüne gerek yoktur.
 - **Teker hız limitleri:** `0.5 m/s` çizgisel ve `1.5 rad/s` açısal robot hızında en yüksek teker açısal hızı `(0.5 + 1.5 × 0.23) / 0.08 ≈ 10.56 rad/s` olduğundan `ros2_control.xacro` komutu `±15.0 rad/s` ile sınırlandırılmıştır.
+- **DART yerinde dönüş kalibrasyonu (D-011):** `wheel_width = 0.04 m` olan silindirik tahrik tekerlerinin Gazebo Harmonic DART temas hattı yerinde dönüşte iç kenara (~`0.424 m`) kaydığından nominal `wheel_separation: 0.46` korunarak `wheel_separation_multiplier: 0.923` uygulanır (`180°` dönüşte yaw hatası `%8.8 → %0.26`).
+- **Aktif E-stop freni:** `twist_mux` lock aktifken `/cmd_vel`'e sıfır hız basmak yerine akışı keser. Bu nedenle `e_stop_guard`, `/e_stop=true` anında callback içinde ve devamında 20 Hz'de `/cmd_vel/e_stop` (öncelik 255 > kilit 250) yayınlar; `cmd_vel_timeout: 0.25 s` ve `max_deceleration: -2.0 m/s²` ile acil duruş mesafesi `~0.05 m` seviyesine indirilir.

@@ -53,6 +53,8 @@
       <dynamics damping="0.1" friction="0.05"/>
     </joint>
 
+    <!-- SDFormat (gz sdf -p) mu1/mu2 etiketlerini <surface><friction><ode><mu>/<mu2> olarak çevirir;
+         DART temas çözücüsü zemin (1.0) ile min(1.0, 1.2) = 1.0 etkin sürtünme uygular -->
     <gazebo reference="${prefix}_wheel_link">
       <mu1>${wheel_mu1}</mu1>
       <mu2>${wheel_mu2}</mu2>
@@ -94,6 +96,8 @@
       <origin xyz="${x_sign * caster_x_offset} 0.0 ${caster_z_offset}" rpy="0.0 0.0 0.0"/>
     </joint>
 
+    <!-- Fixed eklemle base_footprint'e birleştirilse dahi SDFormat bu çarpışma öğesine
+         <surface><friction><ode><mu>0.001</mu><mu2>0.001</mu2></ode></friction></surface> atar (yanal sürükleme ~0) -->
     <gazebo reference="${prefix}_caster_link">
       <mu1>${caster_mu}</mu1>
       <mu2>${caster_mu}</mu2>

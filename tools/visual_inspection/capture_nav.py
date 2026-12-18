@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """
-Amaç: Faz 1b (EKF + AMCL + Nav2) simülasyonunda kayıtlı harita önizlemesini üretir,
-      AMCL başlangıç pozunu set eder, çok açılı başlangıç görüntülerini alır,
-      NavigateToPose ile otonom hedeflere sürüş yaparken ve varışta RViz2 (nav.rviz)
-      ile hareket sonrası Gazebo görüntülerini yakalar.
+Amaç: Faz 1b / D-011 (6 engelli slalom arena, EKF + AMCL + Nav2 RPP) simülasyonunda
+      kayıtlı harita önizlemesini üretir, AMCL başlangıç pozunu set eder, çok açılı
+      başlangıç görüntülerini alır, NavigateToPose ile 6 engelli ön ve uzun slalom
+      hedeflerine sürüş yaparken ve varışta yalnızca bu oturumun RViz2 PID'sine ait
+      pencereyi (nav.rviz) ve hareket sonrası Gazebo görüntülerini yakalar.
 Sahibi: visual-inspector
-Kontrat: docs/INTERFACES.md §4 (topic'ler ve NavigateToPose), §5 (EKF/AMCL/Nav2),
-         §6 (test_arena, forklift_bot), §7 (ROS_DOMAIN_ID=14, GZ_PARTITION=visual),
-         docs/PHASE1B_PLAN.md (Kart 3), .agents/skills/visual-inspection/SKILL.md
+Kontrat: docs/INTERFACES.md §4 (topic'ler, /lookahead_collision_arc, NavigateToPose),
+         §5 (EKF/AMCL/Nav2 RPP), §6 (6 engelli test_arena, forklift_bot),
+         §7 (ROS_DOMAIN_ID=14, GZ_PARTITION=visual), docs/DECISIONS.md (D-011),
+         .agents/skills/visual-inspection/SKILL.md
 """
 
 import argparse
@@ -32,7 +34,7 @@ from rclpy.action import ActionClient
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
-from sensor_msgs.msg import Image
+from sensor_msgs.msg import Image, LaserScan
 
 from capture import (
     capture_pose,
@@ -104,6 +106,8 @@ class NavVisualCaptureNode(Node):
         self.latest_odom: Optional[Odometry] = None
         self.latest_amcl: Optional[PoseWithCovarianceStamped] = None
         self.plan_count: int = 0
+        self.lookahead_arc_count: int = 0
+        self.min_scan_m: Optional[float] = None
 
         self.create_subscription(
             Image, "/inspector_camera/image", self._on_inspector_img, reliable_qos
@@ -122,6 +126,13 @@ class NavVisualCaptureNode(Node):
             PoseWithCovarianceStamped, "/amcl_pose", self._on_amcl, reliable_qos
         )
         self.create_subscription(NavPath, "/plan", self._on_plan, reliable_qos)
+        # Kontrat §4 & D-011: RPP ileri bakış / çarpışma yayı görünürlük ve aktiflik takibi
+        self.create_subscription(
+            NavPath, "/lookahead_collision_arc", self._on_lookahead_arc, reliable_qos
+        )
+        # Kontrat §4: Slalom boyunca minimum engel mesafesi kanıtı (/scan)
+        self.create_subscription(LaserScan, "/scan", self._on_scan, sensor_qos)
+        self.create_subscription(LaserScan, "/scan", self._on_scan, reliable_qos)
 
         self.initialpose_pub = self.create_publisher(
             PoseWithCovarianceStamped, "/initialpose", 10
@@ -142,6 +153,17 @@ class NavVisualCaptureNode(Node):
 
     def _on_plan(self, _msg: NavPath) -> None:
         self.plan_count += 1
+
+    def _on_lookahead_arc(self, msg: NavPath) -> None:
+        if len(msg.poses) > 0:
+            self.lookahead_arc_count += 1
+
+    def _on_scan(self, msg: LaserScan) -> None:
+        valid = [r for r in msg.ranges if math.isfinite(r) and msg.range_min <= r <= msg.range_max]
+        if valid:
+            cur = min(valid)
+            if self.min_scan_m is None or cur < self.min_scan_m:
+                self.min_scan_m = cur
 
     def spin_wait(self, duration_sec: float) -> None:
         """Belirtilen duvar saati süresi boyunca ROS 2 callback'lerini işler."""
@@ -226,16 +248,18 @@ class NavVisualCaptureNode(Node):
         yaw: float,
         timeout_sec: float = 60.0,
         mid_rviz_path: Optional[Path] = None,
-        mid_delay_sec: float = 1.5,
-    ) -> Tuple[bool, float, Optional[bool]]:
+        mid_delay_sec: float = 4.0,
+        rviz_pid: Optional[int] = None,
+        sim_pgid: Optional[int] = None,
+    ) -> Tuple[bool, float, Optional[bool], dict]:
         """
         /navigate_to_pose action'ı ile hedefe otonom gider.
-        mid_rviz_path verilirse rota planlandıktan mid_delay_sec sonra sürüş sırasında
-        RViz2 ekran görüntüsü alır (Global/Local Path görünürlüğü için).
+        mid_rviz_path verilirse /plan ve RPP /lookahead_collision_arc aktif olduktan
+        mid_delay_sec sonra sürüş ortasında yalnızca bu oturumun RViz2 penceresini yakalar.
         """
         if not self.nav_client.wait_for_server(timeout_sec=25.0):
             print("[HATA] /navigate_to_pose action sunucusu hazır değil.")
-            return (False, 0.0, None)
+            return (False, 0.0, None, {})
 
         goal = NavigateToPose.Goal()
         goal.pose = PoseStamped()
@@ -250,6 +274,8 @@ class NavVisualCaptureNode(Node):
         goal.pose.pose.orientation.w = qw
 
         plans_before = self.plan_count
+        arcs_before = self.lookahead_arc_count
+        self.min_scan_m = None
         start_t = time.monotonic()
         send_future = self.nav_client.send_goal_async(goal)
         while not send_future.done() and (time.monotonic() - start_t) < 10.0:
@@ -257,12 +283,12 @@ class NavVisualCaptureNode(Node):
 
         if not send_future.done():
             print("[HATA] NavigateToPose hedef gönderimi zaman aşımına uğradı.")
-            return (False, time.monotonic() - start_t, None)
+            return (False, time.monotonic() - start_t, None, {})
 
         goal_handle = send_future.result()
         if goal_handle is None or not goal_handle.accepted:
             print("[HATA] NavigateToPose hedefi reddedildi.")
-            return (False, time.monotonic() - start_t, None)
+            return (False, time.monotonic() - start_t, None, {})
 
         print(f"[INFO] Hedef kabul edildi: x={x:.2f}, y={y:.2f}, yaw={yaw:.2f}")
         result_future = goal_handle.get_result_async()
@@ -275,34 +301,45 @@ class NavVisualCaptureNode(Node):
             now = time.monotonic()
             if plan_seen_at is None and self.plan_count > plans_before:
                 plan_seen_at = now
-            # Sürüş esnasında plan çiziliyken RViz2 yakala
+            # Sürüş esnasında hem kavisli /plan hem RPP /lookahead_collision_arc görünürken RViz2 yakala
+            arc_active = self.lookahead_arc_count > arcs_before
             if (
                 mid_rviz_path is not None
                 and not mid_captured
                 and (
-                    (plan_seen_at is not None and (now - plan_seen_at) >= mid_delay_sec)
-                    or (now - start_t) >= (mid_delay_sec + 1.5)
+                    (plan_seen_at is not None and arc_active and (now - plan_seen_at) >= mid_delay_sec)
+                    or (now - start_t) >= (mid_delay_sec + 3.0)
                 )
             ):
-                mid_ok = capture_rviz_screenshot(mid_rviz_path, wait_sec=0.5)
+                mid_ok = capture_rviz_screenshot(
+                    mid_rviz_path, wait_sec=0.3, rviz_pid=rviz_pid, sim_pgid=sim_pgid
+                )
                 mid_captured = True
 
         elapsed = time.monotonic() - start_t
+        stats = {
+            "plan_msgs": self.plan_count - plans_before,
+            "lookahead_arc_msgs": self.lookahead_arc_count - arcs_before,
+            "min_scan_m": round(self.min_scan_m, 3) if self.min_scan_m is not None else None,
+        }
         if not result_future.done():
             print(f"[HATA] Hedef {timeout_sec:.0f} sn içinde tamamlanamadı; iptal ediliyor.")
             goal_handle.cancel_goal_async()
-            return (False, elapsed, mid_ok)
+            return (False, elapsed, mid_ok, stats)
 
         res = result_future.result()
         # action_msgs/GoalStatus.STATUS_SUCCEEDED == 4
         succeeded = res is not None and res.status == 4
-        print(f"[{'OK' if succeeded else 'HATA'}] Hedef sonucu: status={res.status if res else 'None'} ({elapsed:.1f} sn)")
-        return (succeeded, elapsed, mid_ok)
+        print(
+            f"[{'OK' if succeeded else 'HATA'}] Hedef sonucu: status={res.status if res else 'None'} "
+            f"({elapsed:.2f} sn, min_scan={stats['min_scan_m']} m, arc_msgs={stats['lookahead_arc_msgs']})"
+        )
+        return (succeeded, elapsed, mid_ok, stats)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Faz 1b Nav2 + RViz2 + Gazebo çok açılı görsel denetim yakalayıcı"
+        description="Faz 1b / D-011 6 Engelli Slalom Arena + RPP Nav2 + RViz2 + Gazebo görsel denetim yakalayıcı"
     )
     default_stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     parser.add_argument(
@@ -318,6 +355,18 @@ def main() -> int:
         default=Path("src/robot_navigation/maps/test_arena.pgm"),
         help="PNG önizlemesi üretilecek kayıtlı PGM harita dosyası",
     )
+    parser.add_argument(
+        "--rviz-pid",
+        type=int,
+        default=None,
+        help="Yalnızca bu PID'ye ait RViz2 penceresini yakala (ROS_DOMAIN_ID=0 penceresini korumak için)",
+    )
+    parser.add_argument(
+        "--sim-pgid",
+        type=int,
+        default=None,
+        help="Simülasyon süreç grubu PGID'si; içindeki rviz2 PID'sini otomatik bularak yakalar",
+    )
     parser.add_argument("--skip-rviz", action="store_true", help="RViz2 ekran görüntülerini atla")
     args = parser.parse_args()
 
@@ -331,7 +380,7 @@ def main() -> int:
     # 1. Harita önizlemesi (PGM -> PNG)
     results["map_preview.png"] = export_map_preview(args.map_pgm.resolve(), out_dir / "map_preview.png")
 
-    # Gözlem kamerası görüntüsünü ROS 2'ye aktaran izole bridge süreci
+    # Gözlem kamerası görüntüsünü ROS 2'ye aktaran izole bridge süreci (kendi PGID'si ile güvenli kapatma)
     bridge_proc = subprocess.Popen(
         [
             "ros2",
@@ -365,10 +414,13 @@ def main() -> int:
         print(f"[INFO] Başlangıç robot konumu: x={rx:.3f}, y={ry:.3f}, z={rz:.3f}, yaw={ryaw:.3f}")
 
         # 3. Başlangıç statik çok açılı çekimler
+        # Not (D-011 6 engelli arena): obstacle_box_1 (1.55, 0.25) ön yüzü x≈1.20 m hizasında
+        # olduğundan front kamerası engelin içine girmemek için rx+1.05 m (robot önünden 0.75 m)
+        # mesafeye yerleştirilir; 60° FOV bu mesafede 0.50 m genişliğindeki robotu rahatça kadrajlar.
         static_poses = [
             ("iso", (rx + 1.5, ry + 1.5, 1.2), (rx, ry, 0.15)),
             ("side", (rx + 0.0, ry + 1.8, 0.10), (rx, ry, 0.10)),
-            ("front", (rx + 1.8, ry + 0.0, 0.35), (rx, ry, 0.12)),
+            ("front", (rx + 1.05, ry + 0.0, 0.32), (rx, ry, 0.12)),
             ("top", (rx + 0.0, ry + 0.0, 3.0), (rx, ry, 0.0)),
             ("rear", (rx - 1.8, ry + 0.0, 0.50), (rx, ry, 0.12)),
         ]
@@ -388,20 +440,34 @@ def main() -> int:
             print("[HATA] /front_camera/image_raw karesi alınamadı.")
             results["onboard.png"] = False
 
-        # 4. Otonom navigasyon: Hedef 1 (1.20, 0.00, yaw=0.0) -> Hedef 2 (0.50, 1.50, yaw=1.57)
-        # Hedef 1 düz ileri doğrulama, Hedef 2 dönüş + çapraz rota (Global/Local Path için net görünüm)
-        g1_ok, g1_sec, _ = node.navigate_to_pose(1.20, 0.00, 0.0, timeout_sec=60.0)
+        # 4. Otonom 6 engelli slalom navigasyonu (D-011):
+        #    Hedef 1 (ön slalom): (0,0) -> (2.80, 0.00, yaw=0.0) — obstacle_box_1 etrafından kavis
+        #    Hedef 2 (uzun slalom): (2.80, 0.00) -> (-2.60, 0.00, yaw=3.14) — 6 engel arası uzun S-slalom
+        g1_ok, g1_sec, _, g1_stats = node.navigate_to_pose(
+            2.80, 0.00, 0.0, timeout_sec=60.0
+        )
         g1x, g1y, g1z, g1yaw = node.get_robot_position()
         telemetry["goal_1"] = {
-            "target": {"x": 1.20, "y": 0.00, "yaw": 0.0},
+            "name": "on_slalom",
+            "target": {"x": 2.80, "y": 0.00, "yaw": 0.0},
             "succeeded": g1_ok,
             "elapsed_sec": round(g1_sec, 2),
-            "reached": {"x": g1x, "y": g1y, "z": g1z, "yaw": g1yaw},
+            "reached": {"x": round(g1x, 3), "y": round(g1y, 3), "z": round(g1z, 3), "yaw": round(g1yaw, 3)},
+            **g1_stats,
         }
 
         mid_path = None if args.skip_rviz else (out_dir / "rviz_nav_path.png")
-        g2_ok, g2_sec, mid_rviz_ok = node.navigate_to_pose(
-            0.50, 1.50, 1.57, timeout_sec=60.0, mid_rviz_path=mid_path, mid_delay_sec=1.5
+        # Uzun slalom ~15-17 sn sürer; 4.5 sn gecikme robot engel etrafında bariz kavis çizerken
+        # hem yeşil /plan hem turuncu RPP /lookahead_collision_arc hem mavi EKF izini yakalar.
+        g2_ok, g2_sec, mid_rviz_ok, g2_stats = node.navigate_to_pose(
+            -2.60,
+            0.00,
+            3.14,
+            timeout_sec=60.0,
+            mid_rviz_path=mid_path,
+            mid_delay_sec=4.5,
+            rviz_pid=args.rviz_pid,
+            sim_pgid=args.sim_pgid,
         )
         if mid_path is not None:
             results["rviz_nav_path.png"] = bool(mid_rviz_ok)
@@ -409,16 +475,23 @@ def main() -> int:
         node.spin_wait(1.0)
         mx, my, mz, myaw = node.get_robot_position()
         telemetry["goal_2"] = {
-            "target": {"x": 0.50, "y": 1.50, "yaw": 1.57},
+            "name": "uzun_slalom",
+            "target": {"x": -2.60, "y": 0.00, "yaw": 3.14},
             "succeeded": g2_ok,
             "elapsed_sec": round(g2_sec, 2),
-            "reached": {"x": mx, "y": my, "z": mz, "yaw": myaw},
+            "reached": {"x": round(mx, 3), "y": round(my, 3), "z": round(mz, 3), "yaw": round(myaw, 3)},
+            **g2_stats,
         }
-        print(f"[INFO] Nav2 varış konumu: x={mx:.3f}, y={my:.3f}, z={mz:.3f}, yaw={myaw:.3f}")
+        print(f"[INFO] Nav2 slalom varış konumu: x={mx:.3f}, y={my:.3f}, z={mz:.3f}, yaw={myaw:.3f}")
 
-        # 5. Varış sonrası RViz2 ekran görüntüsü
+        # 5. Varış sonrası RViz2 ekran görüntüsü (yalnızca bu oturumun PID/PGID penceresi)
         if not args.skip_rviz:
-            results["rviz_nav.png"] = capture_rviz_screenshot(out_dir / "rviz_nav.png", wait_sec=1.5)
+            results["rviz_nav.png"] = capture_rviz_screenshot(
+                out_dir / "rviz_nav.png",
+                wait_sec=1.5,
+                rviz_pid=args.rviz_pid,
+                sim_pgid=args.sim_pgid,
+            )
 
         # 6. Hareket sonrası Gazebo görüntüleri (iso_after_move.png, top_after_move.png)
         move_poses = [

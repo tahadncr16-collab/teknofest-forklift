@@ -3,19 +3,19 @@
 Faz 1b kapsamında EKF (`robot_localization`), SLAM (`slam_toolbox`), Nav2 + AMCL otonom navigasyon yapılandırmalarını, kayıtlı `test_arena` haritasını ve RViz2 görselleştirme profillerini içerir.
 
 - **Sahibi:** `control-viz-engineer`
-- **Kontrat:** `docs/INTERFACES.md` §1, §2, §3, §4, §5 · `docs/DECISIONS.md` D-005, D-009
+- **Kontrat:** `docs/INTERFACES.md` §1, §2, §3, §4, §5 · `docs/DECISIONS.md` D-005, D-009, D-011
 
 ## İçerik
-- `config/ekf.yaml`: `ekf_filter_node` (`two_d_mode: true`, `frequency: 30.0`, `odom0: /odom` [`x, y, yaw`, `odom0_relative: true`], `imu0: /imu/data` [`vyaw`; ham lineer ivmeler ve sıfır kovaryanslı yönelim kapalı]).
+- `config/ekf.yaml`: `ekf_filter_node` (`two_d_mode: true`, `frequency: 30.0`, `print_diagnostics: false`, `odom0: /odom` [`x, y, yaw`, `odom0_relative: true`], `imu0: /imu/data` [`vyaw`; ham lineer ivmeler ve sıfır kovaryanslı yönelim kapalı]).
 - `config/slam_toolbox.yaml`: Online async haritalama (`base_footprint`, `odom`, `map`, `/scan`, 0.05 m çözünürlük).
-- `config/nav2_params.yaml`: AMCL (`set_initial_pose: true`, `(0, 0, 0)`) + Nav2 (`DWBLocalPlanner`, `NavfnPlanner` A*, `SimpleSmoother`, `velocity_smoother`, `collision_monitor`). Tüm hız yayıncılarında `enable_stamped_cmd_vel: true`.
-- `maps/test_arena.yaml`, `maps/test_arena.pgm`: `slam_toolbox` ile taranıp kaydedilmiş 8×8 m arena haritası.
+- `config/nav2_params.yaml`: AMCL (`set_initial_pose: true`, `(0, 0, 0)`, `max_beams: 72`, `alpha1..4: 0.15`, `update_min_d/a: 0.10`) + Nav2 (`RegulatedPurePursuitController`, `NavfnPlanner` A*, `SimpleSmoother`, `velocity_smoother`, `collision_monitor` `0.45 s`). Tüm hız yayıncılarında `enable_stamped_cmd_vel: true`.
+- `maps/test_arena.yaml`, `maps/test_arena.pgm`: `slam_toolbox` ile taranıp kaydedilmiş 6 engelli 8×8 m slalom arena haritası (`162×162`, `0.05 m/pix`, `origin: [-4.047, -4.055, 0]`).
 - `launch/ekf.launch.py`: `ekf_filter_node` başlatıcı (`use_sim_time:=true`).
 - `launch/slam.launch.py`: `async_slam_toolbox_node` (otomatik lifecycle `configure -> activate`).
 - `launch/nav.launch.py`: `map_server`, `amcl` ve Nav2 düğümleri + lifecycle manager'lar (`use_sim_time:=true`, `map:=<test_arena.yaml>`).
 - `launch/rviz.launch.py`: RViz2 başlatıcı (`rviz_config:=<sim.rviz|nav.rviz>`).
 - `rviz/sim.rviz`: Fixed Frame `odom` (temel simülasyon görünümü).
-- `rviz/nav.rviz`: Fixed Frame `map` (Map, Global/Local Costmap, Global/Local Path, AMCL, Odometry `/odometry/filtered`, LaserScan, TF, RobotModel, FrontCamera).
+- `rviz/nav.rviz`: Fixed Frame `map` (Map, Global/Local Costmap, Global Path `/plan`, RPP Lookahead Arc `/lookahead_collision_arc`, AMCL, Odometry `/odometry/filtered`, LaserScan, TF, RobotModel, FrontCamera).
 
 ## `/cmd_vel` İzolasyon Zinciri (Jazzy `TwistStamped`)
 `controller_server` / `behavior_server` → `/cmd_vel_nav_raw` → `velocity_smoother` → `/cmd_vel_smoothed` → `collision_monitor` → `/cmd_vel/nav` (`twist_mux` öncelik 10) → `/cmd_vel`.
@@ -53,7 +53,7 @@ ros2 launch robot_navigation rviz.launch.py rviz_config:=$(ros2 pkg prefix robot
 | `/map` | `nav_msgs/OccupancyGrid` | Yayın | `slam_toolbox` veya `map_server` |
 | `/amcl_pose` | `geometry_msgs/PoseWithCovarianceStamped` | Yayın | AMCL konum tahmini |
 | `/initialpose` | `geometry_msgs/PoseWithCovarianceStamped` | Dinleme | AMCL başlangıç pozu |
-| `/plan`, `/local_plan` | `nav_msgs/Path` | Yayın | Global / yerel rota |
+| `/plan`, `/lookahead_collision_arc`, `/received_global_plan` | `nav_msgs/Path` | Yayın | Global rota ve RPP ileri bakış / takip edilen plan |
 | `/cmd_vel_nav_raw`, `/cmd_vel_smoothed` | `geometry_msgs/TwistStamped` | İç | Nav2 ara hız topic'leri |
 | `/cmd_vel/nav` | `geometry_msgs/TwistStamped` | Yayın | `collision_monitor` çıkışı (`twist_mux` öncelik 10) |
 | `/navigate_to_pose` | `nav2_msgs/action/NavigateToPose` | Action Sunucu | `bt_navigator` |
@@ -61,5 +61,7 @@ ros2 launch robot_navigation rviz.launch.py rviz_config:=$(ros2 pkg prefix robot
 ## Teknik Notlar
 - **IMU yönelim kovaryansı:** Canlı Gazebo Harmonic ölçümünde `/imu/data` mesajında `orientation_covariance` sıfır gelmektedir. Sıfır kovaryans EKF'te aşırı güven (`1e-9`) yaratabileceğinden `ekf.yaml` yalnızca fiziksel olarak tutarlı `angular_velocity` (`vyaw`, `4e-8 rad²/s²`) eksenini füzyona alır; ham lineer ivmeler (`ax, ay, az`) drift nedeniyle kapalıdır.
 - **Teker odometrisi `twist.linear.x` sıçramaları:** Gazebo Harmonic + `diff_drive_controller 4.43.1` ile yapılan canlı testlerde `pose.x` Gazebo gerçeğiyle milimetrik uyuşurken (`0.848 m` vs `0.849 m`), `twist.linear.x` değeri `0.40 m/s` sürüşte `0.77–0.96 m/s` sıçramalar üretmektedir. Bu nedenle `ekf.yaml`, ham hız yerine `odom0_relative: true`, `odom0_differential: false` ile `(x, y, yaw)` pozunu doğrudan füzyonlar (~1 cm uyum).
-- **Ayak izi ve inflation:** `footprint: [[0.30, 0.25], [0.30, -0.25], [-0.30, -0.25], [-0.30, 0.25]]`, `inflation_radius: 0.55`, `cost_scaling_factor: 3.0`.
+- **Ayak izi ve inflation (D-011):** `footprint: [[0.30, 0.25], [0.30, -0.25], [-0.30, -0.25], [-0.30, 0.25]]`, `inflation_radius: 0.50`, `cost_scaling_factor: 5.0` (hem local 5×5 m 5 Hz hem global 2 Hz costmap).
+- **RPP ve akıcı kaçınma (D-011):** `RegulatedPurePursuitController` (`desired_linear_vel: 0.45`, `lookahead_dist: 0.55`, `min/max: 0.30/0.85`, `lookahead_time: 1.2`, `use_rotate_to_heading: true`, `allow_reversing: false`), `collision_monitor` `FootprintApproach` `time_before_collision: 0.45 s`, `progress_checker` `0.25 m / 5.0 s`, `goal_checker` `0.15 m / 0.18 rad`.
+- **RPP görselleştirme topic'leri:** RPP `/local_plan` yerine `/received_global_plan`, `/lookahead_collision_arc` ve `/lookahead_point` yayınlar (`rviz/nav.rviz` `/lookahead_collision_arc` dinler).
 - **AMCL başlangıç pozu:** `planner_server`'ın `global_costmap` aktivasyonu `map -> odom` TF'ini beklediği için `amcl` içinde `set_initial_pose: true` (`0, 0, 0`) tanımlıdır; `/initialpose` ile her zaman güncellenebilir.

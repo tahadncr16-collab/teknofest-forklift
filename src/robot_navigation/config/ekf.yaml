@@ -24,8 +24,8 @@ ekf_filter_node:
     transform_time_offset: 0.0
     transform_timeout: 0.1
 
-    # Teşhis çıktısı varsayılan olarak açık (sorun halinde /diagnostics incelenir).
-    print_diagnostics: true
+    # Gereksiz /diagnostics serileştirme yükünü kapat (D-011 performans iyileştirmesi).
+    print_diagnostics: false
     debug: false
 
     # Faz 1b: odom -> base_footprint TF'inin tek sahibi EKF'tir

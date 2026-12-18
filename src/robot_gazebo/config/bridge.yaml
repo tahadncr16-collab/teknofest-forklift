@@ -1,52 +1,63 @@
 # Amaç: Gazebo Harmonic topic'lerini ROS 2 Jazzy topic'lerine bağlayan ros_gz_bridge yapılandırması.
 # Sahibi: sim-urdf-engineer
-# Kontrat: docs/INTERFACES.md §4 (/clock, /scan, /imu/data, /front_camera/*)
+# Kontrat: docs/INTERFACES.md §4, §6 (/clock, /scan, /imu/data, /front_camera/*); docs/DECISIONS.md D-011 (lazy RGB-D köprüleme)
 
-# Simülasyon saati: tüm ROS 2 düğümlerinde use_sim_time=true için zorunlu
+# Simülasyon saati: tüm ROS 2 düğümlerinde use_sim_time=true için zorunlu, daima aktif
 - ros_topic_name: "/clock"
   gz_topic_name: "/clock"
   ros_type_name: "rosgraph_msgs/msg/Clock"
   gz_type_name: "gz.msgs.Clock"
   direction: GZ_TO_ROS
+  lazy: false
 
-# 2D LiDAR tarama verisi (10 Hz, frame: lidar_link)
+# 2D LiDAR tarama verisi (10 Hz, frame: lidar_link): SLAM/AMCL/Nav2 için daima aktif
 - ros_topic_name: "/scan"
   gz_topic_name: "/scan"
   ros_type_name: "sensor_msgs/msg/LaserScan"
   gz_type_name: "gz.msgs.LaserScan"
   direction: GZ_TO_ROS
+  lazy: false
 
-# IMU verisi (100 Hz, frame: imu_link)
+# IMU verisi (100 Hz, frame: imu_link): EKF füzyonu için daima aktif
 - ros_topic_name: "/imu/data"
   gz_topic_name: "/imu/data"
   ros_type_name: "sensor_msgs/msg/Imu"
   gz_type_name: "gz.msgs.IMU"
   direction: GZ_TO_ROS
+  lazy: false
 
 # Ön RGB-D kamera renk kanalı (640x480, 30 Hz, frame: front_camera_optical_link)
+# D-011: lazy=true sayesinde ROS tarafında abone yokken yüksek bant genişlikli görüntü serileştirmesi yapılmaz
 - ros_topic_name: "/front_camera/image_raw"
   gz_topic_name: "/front_camera/image"
   ros_type_name: "sensor_msgs/msg/Image"
   gz_type_name: "gz.msgs.Image"
   direction: GZ_TO_ROS
+  lazy: true
 
 # Ön RGB-D kamera derinlik görüntüsü (32FC1, frame: front_camera_optical_link)
+# D-011: yalnızca derinlik verisine abone düğüm varken köprülenir
 - ros_topic_name: "/front_camera/depth/image_raw"
   gz_topic_name: "/front_camera/depth_image"
   ros_type_name: "sensor_msgs/msg/Image"
   gz_type_name: "gz.msgs.Image"
   direction: GZ_TO_ROS
+  lazy: true
 
 # Ön RGB-D kamera nokta bulutu (frame: front_camera_optical_link)
+# D-011: en ağır köprü yükü (30 Hz 640x480 PointCloud2); abone yoksa sıfır CPU maliyeti
 - ros_topic_name: "/front_camera/points"
   gz_topic_name: "/front_camera/points"
   ros_type_name: "sensor_msgs/msg/PointCloud2"
   gz_type_name: "gz.msgs.PointCloudPacked"
   direction: GZ_TO_ROS
+  lazy: true
 
 # Ön RGB-D kamera kalibrasyon bilgisi
+# D-011: kamera kanallarıyla birlikte yalnızca abone varken köprülenir
 - ros_topic_name: "/front_camera/camera_info"
   gz_topic_name: "/front_camera/camera_info"
   ros_type_name: "sensor_msgs/msg/CameraInfo"
   gz_type_name: "gz.msgs.CameraInfo"
   direction: GZ_TO_ROS
+  lazy: true

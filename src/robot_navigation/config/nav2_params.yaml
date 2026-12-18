@@ -1,17 +1,18 @@
 # Amaç: TEKNOFEST forklift robotu için AMCL + Nav2 otonom navigasyon parametreleri.
 #       Jazzy TwistStamped uyumlu ve /cmd_vel izolasyonlu hız zinciri içerir.
 # Sahibi: control-viz-engineer
-# Bağlı olduğu kontrat: docs/INTERFACES.md §2, §3, §4, §5; docs/DECISIONS.md D-005, D-009
+# Bağlı olduğu kontrat: docs/INTERFACES.md §2, §3, §4, §5; docs/DECISIONS.md D-005, D-009, D-011
 
 amcl:
   ros__parameters:
     use_sim_time: true
-    # Diferansiyel sürüş hareket modeli gürültü parametreleri (NAV2 standart başlangıç).
-    alpha1: 0.2
-    alpha2: 0.2
-    alpha3: 0.2
-    alpha4: 0.2
-    alpha5: 0.2
+    # Diferansiyel sürüş hareket modeli gürültü parametreleri (D-011: EKF füzyonlu
+    # düşük sürüklenmeli odometri ile daha keskin parçacık dağılımı).
+    alpha1: 0.15
+    alpha2: 0.15
+    alpha3: 0.15
+    alpha4: 0.15
+    alpha5: 0.15
     base_frame_id: "base_footprint"
     global_frame_id: "map"
     odom_frame_id: "odom"
@@ -22,7 +23,8 @@ amcl:
     laser_max_range: 12.0
     laser_likelihood_max_dist: 2.0
     laser_model_type: "likelihood_field"
-    max_beams: 60
+    # D-011: 6 engelli slalom arenada daha sık açısal örnekleme (5° aralıkla 72 ışın).
+    max_beams: 72
     min_particles: 500
     max_particles: 2000
     pf_err: 0.05
@@ -44,9 +46,9 @@ amcl:
     tf_broadcast: true
     # Simülasyon TF gecikmelerine karşı 1.0 s tolerans.
     transform_tolerance: 1.0
-    # Küçük 8x8 m arenada sık güncelleme için düşük eşikler.
-    update_min_d: 0.15
-    update_min_a: 0.15
+    # Küçük 8x8 m slalom arenada hızlı yeniden konumlandırma için sık güncelleme eşikleri.
+    update_min_d: 0.10
+    update_min_a: 0.10
     # Jazzy'de planner_server/global_costmap aktivasyonu map -> odom TF'ini bekler.
     # Robot Gazebo'da (0, 0, 0) doğduğundan başlangıç pozu burada tanımlanır;
     # böylece tüm lifecycle düğümleri zaman aşımına düşmeden active olur.
@@ -97,58 +99,56 @@ controller_server:
 
     progress_checker:
       plugin: "nav2_controller::SimpleProgressChecker"
-      required_movement_radius: 0.3
-      movement_time_allowance: 12.0
+      # D-011: takılma/duraksama durumunda 12 sn yerine 5 sn'de hızlı kurtarma/yeniden planlama.
+      required_movement_radius: 0.25
+      movement_time_allowance: 5.0
 
     general_goal_checker:
       stateful: true
       plugin: "nav2_controller::SimpleGoalChecker"
-      xy_goal_tolerance: 0.20
-      yaw_goal_tolerance: 0.20
+      # Hassas ama titreşimsiz varış toleransları (15 cm, ~10°).
+      xy_goal_tolerance: 0.15
+      yaw_goal_tolerance: 0.18
 
-    # Klasik deterministik DWB kontrolcü (D-009): düşük CPU maliyeti,
-    # diferansiyel sürüşte öngörülebilir rota takibi ve yerinde açı düzeltmesi.
+    # Deterministik Regulated Pure Pursuit (RPP) kontrolcü (D-009, D-011):
+    # DWB'ye kıyasla çok daha düşük CPU yükü, tek kavisli akıcı slalom takibi ve
+    # diferansiyel sürüşte yalpalamasız hedef yönelimi (rotate_to_heading).
     FollowPath:
-      plugin: "dwb_core::DWBLocalPlanner"
-      debug_trajectory_details: false
-      min_vel_x: 0.0
-      min_vel_y: 0.0
-      # Kontrat §5 hız limitleri: 0.5 m/s lineer, 1.5 rad/s açısal.
-      max_vel_x: 0.5
-      max_vel_y: 0.0
-      max_vel_theta: 1.5
-      min_speed_xy: 0.0
-      max_speed_xy: 0.5
-      min_speed_theta: 0.0
-      # İvme limitleri controllers.yaml ile uyumlu (1.0 m/s², 2.5 rad/s²).
-      acc_lim_x: 1.0
-      acc_lim_y: 0.0
-      acc_lim_theta: 2.5
-      decel_lim_x: -1.0
-      decel_lim_y: 0.0
-      decel_lim_theta: -2.5
-      vx_samples: 20
-      vy_samples: 1
-      vtheta_samples: 24
-      sim_time: 1.5
-      linear_granularity: 0.05
-      angular_granularity: 0.025
+      plugin: "nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController"
+      # Nominal sürüş hızı: 0.50 m/s şasi limitinin altında (%10 pay) kararlı kavis için 0.45 m/s.
+      desired_linear_vel: 0.45
+      # Hıza ölçekli ileri bakış (lookahead): dar dönüşlerde kısa, düzlükte akıcı uzun kavis.
+      lookahead_dist: 0.55
+      min_lookahead_dist: 0.30
+      max_lookahead_dist: 0.85
+      lookahead_time: 1.2
+      use_velocity_scaled_lookahead_dist: true
       transform_tolerance: 0.2
-      xy_goal_tolerance: 0.20
-      trans_stopped_velocity: 0.15
-      short_circuit_trajectory_evaluation: true
+      # Hedefe yaklaşırken gereksiz sürünmeyi önleyen alt hız ve yaklaşma mesafesi.
+      min_approach_linear_velocity: 0.08
+      approach_velocity_scaling_dist: 0.60
+      # Yerinde baş yönelimi düzeltme (allow_reversing ile aynı anda true olamaz).
+      use_rotate_to_heading: true
+      rotate_to_heading_min_angle: 0.65
+      rotate_to_heading_angular_vel: 1.2
+      max_angular_accel: 2.5
+      # Eğrilik tabanlı hız regülasyonu: keskin slalom kavislerinde otomatik yavaşlama.
+      use_regulated_linear_velocity_scaling: true
+      regulated_linear_scaling_min_radius: 0.65
+      regulated_linear_scaling_min_speed: 0.15
+      # Maliyet tabanlı hız regülasyonu: costmap inflation değerleriyle birebir uyumlu (5.0 / 0.50 m).
+      use_cost_regulated_linear_velocity_scaling: true
+      inflation_cost_scaling_factor: 5.0
+      cost_scaling_dist: 0.50
+      cost_scaling_gain: 1.0
+      # Havuç (carrot) noktasına kadar gerçek zamanlı çarpışma kestirimi.
+      use_collision_detection: true
+      max_allowed_time_to_collision_up_to_carrot: 0.8
+      # Forklift ileri yönlü sürüş öncelikli; geri manevra yalnızca recovery backup ile yapılır.
+      allow_reversing: false
+      use_fixed_curvature_lookahead: false
+      curvature_lookahead_dist: 0.60
       stateful: true
-      critics: ["RotateToGoal", "Oscillation", "BaseObstacle", "GoalAlign", "PathAlign", "PathDist", "GoalDist"]
-      BaseObstacle.scale: 0.02
-      PathAlign.scale: 32.0
-      PathAlign.forward_point_distance: 0.15
-      GoalAlign.scale: 24.0
-      GoalAlign.forward_point_distance: 0.15
-      PathDist.scale: 32.0
-      GoalDist.scale: 24.0
-      RotateToGoal.scale: 32.0
-      RotateToGoal.slowing_factor: 5.0
-      RotateToGoal.lookahead_time: -1.0
 
 local_costmap:
   local_costmap:
@@ -159,8 +159,9 @@ local_costmap:
       global_frame: odom
       robot_base_frame: base_footprint
       rolling_window: true
-      width: 4
-      height: 4
+      # 5x5 m pencere: RPP lookahead ve sürpriz engel algılamasında erken kavis için geniş görüş.
+      width: 5
+      height: 5
       resolution: 0.05
       # Kontrat §2 dikdörtgen ayak izi (tekerler dahil 0.60 x 0.50 m).
       footprint: "[[0.30, 0.25], [0.30, -0.25], [-0.30, -0.25], [-0.30, 0.25]]"
@@ -181,17 +182,18 @@ local_costmap:
           obstacle_min_range: 0.12
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        # Kontrat §2 güvenli inflation payı.
-        inflation_radius: 0.55
-        cost_scaling_factor: 3.0
+        # Kontrat §2 ve D-011: koridor ortasını korurken dar geçitleri kapatmayan inflation.
+        inflation_radius: 0.50
+        cost_scaling_factor: 5.0
       always_send_full_costmap: true
 
 global_costmap:
   global_costmap:
     ros__parameters:
       use_sim_time: true
-      update_frequency: 1.0
-      publish_frequency: 1.0
+      # D-011: haritasız/sürpriz engellere anında yeniden planlama için 2.0 Hz global güncelleme.
+      update_frequency: 2.0
+      publish_frequency: 2.0
       global_frame: map
       robot_base_frame: base_footprint
       # Kontrat §2 dikdörtgen ayak izi (tekerler dahil 0.60 x 0.50 m).
@@ -218,9 +220,9 @@ global_costmap:
           obstacle_min_range: 0.12
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        # Kontrat §2 güvenli inflation payı.
-        inflation_radius: 0.55
-        cost_scaling_factor: 3.0
+        # Kontrat §2 ve D-011: koridor ortasını korurken dar geçitleri kapatmayan inflation.
+        inflation_radius: 0.50
+        cost_scaling_factor: 5.0
       always_send_full_costmap: true
 
 map_server:
@@ -332,7 +334,9 @@ collision_monitor:
       type: "polygon"
       action_type: "approach"
       footprint_topic: "/local_costmap/published_footprint"
-      time_before_collision: 1.0
+      # D-011: 1.0 s değeri engelden ~1 m uzakta gereksiz donmaya yol açıyordu;
+      # 0.45 s gerçek çarpışma öncesi duruşu korurken akıcı kaçınmaya izin verir.
+      time_before_collision: 0.45
       simulation_time_step: 0.1
       min_points: 6
       visualize: false

@@ -9,9 +9,14 @@ twist_mux:
     # Jazzy diff_drive_controller yalnızca TwistStamped kabul ettiği için true zorunludur.
     use_stamped: true
 
-    # Timeout 0.5 s: komut yayıncısı kesilirse ilgili kaynak düşer ve alt öncelikli
-    # kaynağa geçilir (ya da tüm kaynaklar zaman aşımındaysa robot durur).
+    # Timeout: komut yayıncısı kesilirse ilgili kaynak düşer ve alt öncelikli
+    # kaynağa geçilir. e_stop_brake (255) locks.e_stop (250) üstünde olduğu için
+    # /e_stop=true anında sıfır gecikmeli fren komutu doğrudan /cmd_vel'e iletilir.
     topics:
+      e_stop_brake:
+        topic: /cmd_vel/e_stop
+        timeout: 0.25
+        priority: 255
       teleop:
         topic: /cmd_vel/teleop
         timeout: 0.5
@@ -27,8 +32,8 @@ twist_mux:
 
     locks:
       # timeout: 0.0 -> kilit mesajı bir kez true geldiğinde false gelene kadar aktif kalır;
-      # acil durdurma mandallı (latching) güvenlik davranışı için heartbeat beklenmez.
+      # öncelik 250 teleop/docking/nav girişlerini kilitler, e_stop_brake (255) frenini geçirir.
       e_stop:
         topic: /e_stop
         timeout: 0.0
-        priority: 255
+        priority: 250

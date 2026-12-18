@@ -22,7 +22,7 @@
 - **Nav2 Footprint / Yarıçap (Faz 1b):**
   - Dış dikdörtgen ayak izi (tekerler dahil 0.60 m × 0.50 m): `[[0.30, 0.25], [0.30, -0.25], [-0.30, -0.25], [-0.30, 0.25]]`.
   - Çevrel yarıçap: `sqrt(0.30² + 0.25²) ≈ 0.391 m` (dairesel yaklaşım gerekiyorsa `robot_radius: 0.40`).
-  - Güvenli inflation payı: `inflation_radius: 0.55`, `cost_scaling_factor: 3.0`.
+  - Güvenli inflation payı (D-011 ince ayarı): `inflation_radius: 0.50`, `cost_scaling_factor: 5.0` (koridor ortasını korurken dar geçitleri kapatmaz).
 
 ## 3. TF ağacı (REP-105)
 ```
@@ -62,7 +62,7 @@ Joint isimleri sabittir: `left_wheel_joint`, `right_wheel_joint`. `ros2_control.
 | `/amcl_pose` | geometry_msgs/PoseWithCovarianceStamped | `amcl` (`nav`) | `map` |
 | `/initialpose` | geometry_msgs/PoseWithCovarianceStamped | kullanıcı / test script | `amcl` başlangıç pozu |
 | `/plan` | nav_msgs/Path | Nav2 `planner_server` | `map`, global rota |
-| `/local_plan` | nav_msgs/Path | Nav2 `controller_server` | `odom`/`map`, yerel rota |
+| `/lookahead_collision_arc` | nav_msgs/Path | Nav2 `controller_server` (RPP) | `odom`/`map`, RPP bakış açısı / çarpışma yayı |
 | `/global_costmap/costmap` | nav_msgs/OccupancyGrid | Nav2 `global_costmap` | `map` |
 | `/local_costmap/costmap` | nav_msgs/OccupancyGrid | Nav2 `local_costmap` | `odom` |
 | `/cmd_vel_nav_raw` | geometry_msgs/TwistStamped | Nav2 `controller_server` + `behavior_server` | Nav2 içi ara hız komutu (asla `/cmd_vel` olmaz) |
@@ -70,7 +70,8 @@ Joint isimleri sabittir: `left_wheel_joint`, `right_wheel_joint`. `ros2_control.
 | `/cmd_vel/teleop` | geometry_msgs/TwistStamped | `wasd_teleop` / `teleop_twist_keyboard` | twist_mux girişi, öncelik 100 |
 | `/cmd_vel/docking` | geometry_msgs/TwistStamped | (Faz 2 görsel hizalama) | twist_mux girişi, öncelik 50 |
 | `/cmd_vel/nav` | geometry_msgs/TwistStamped | Nav2 `collision_monitor` (Nav2'nin tek nihai çıkışı) | twist_mux girişi, öncelik 10 |
-| `/e_stop` | std_msgs/Bool | operatör | twist_mux kilidi, öncelik 255 (true = dur) |
+| `/cmd_vel/e_stop` | geometry_msgs/TwistStamped | `e_stop_guard` (`robot_control`) | twist_mux girişi, öncelik 255 (yalnızca `/e_stop=true` iken 0 hız basar → sıfır gecikmeli fren) |
+| `/e_stop` | std_msgs/Bool | operatör | twist_mux kilidi, öncelik 250 (true = tüm sürüş girişlerini kilitle) |
 | `/cmd_vel` | geometry_msgs/TwistStamped | **yalnızca `twist_mux`** | → `/diff_drive_controller/cmd_vel` |
 | `/navigate_to_pose` *(Action)* | nav2_msgs/action/NavigateToPose | Nav2 `bt_navigator` | Otonom hedefe sürüş |
 
@@ -94,7 +95,7 @@ Joint isimleri sabittir: `left_wheel_joint`, `right_wheel_joint`. `ros2_control.
   - Kayıtlı harita yolu: `robot_navigation/maps/test_arena.yaml` + `test_arena.pgm`.
 - **Nav2 + AMCL (`robot_navigation/config/nav2_params.yaml`):**
   - `map_server` kayıtlı haritayı yayınlar; `amcl` (`/scan` + TF `odom -> base_footprint`) `map -> odom` TF'ini yayınlar.
-  - `controller_server`, `bt_navigator`, `velocity_smoother` odometri kaynağı olarak `/odometry/filtered` kullanır.
+  - `controller_server` (`RegulatedPurePursuitController`, D-011), `bt_navigator`, `velocity_smoother` odometri kaynağı olarak `/odometry/filtered` kullanır; `collision_monitor` `time_before_collision: 0.45 s`, `progress_checker` `movement_time_allowance: 5.0 s`.
   - `robot_navigation` launch arayüzleri:
     - `ekf.launch.py` (`use_sim_time:=true`)
     - `slam.launch.py` (`use_sim_time:=true`)
@@ -103,7 +104,14 @@ Joint isimleri sabittir: `left_wheel_joint`, `right_wheel_joint`. `ros2_control.
 
 ## 6. Gazebo
 - Varsayılan dünya: `robot_gazebo/worlds/test_arena.sdf`, **dünya adı `test_arena`** (görsel denetim `set_pose` servisini bu adla çağırır).
-- İçerik: düz zemin, 8×8 m duvarlı alan (`x,y ∈ [-4.0, +4.0]`), 4 sabit engel (`(2.2, 1.2)`, `(2.0, -1.5)`, `(-2.1, 1.8)`, `(-1.8, -2.0)`), güneş ışığı.
+- İçerik (D-011 slalom/koridor düzeni): düz zemin, 8×8 m duvarlı alan (`x,y ∈ [-4.0, +4.0]`), fizik adımı `0.002 s` (500 Hz), güneş ışığı ve doğma noktası `(0, 0)` etrafı temiz kalacak şekilde **6 sabit engel**:
+  1. `obstacle_box_1` (mavi slalom kutusu): `(1.55, 0.25)`, `0.60 × 0.55 × 0.75 m`, yaw `0.20`
+  2. `obstacle_cylinder_1` (kırmızı silindir): `(2.20, -1.70)`, `r=0.30, h=0.80 m`
+  3. `obstacle_aisle_1` (turkuaz/yeşil raf bariyeri): `(0.20, 2.15)`, `1.20 × 0.45 × 0.85 m`, yaw `0.0`
+  4. `obstacle_box_2` (yeşil kutu): `(-2.00, 1.55)`, `0.70 × 0.55 × 0.70 m`, yaw `-0.25`
+  5. `obstacle_cylinder_2` (sarı slalom silindiri): `(-1.35, -0.55)`, `r=0.28, h=0.90 m`
+  6. `obstacle_box_3` (turuncu/gri köşe kutusu): `(-2.20, -2.35)`, `0.75 × 0.50 × 0.65 m`, yaw `0.35`
+- `ros_gz_bridge` (`config/bridge.yaml`): ağır RGB-D kamera/derinlik/nokta bulutu topic'leri `lazy: true` ile yalnızca abone varken köprülenir (D-011).
 - Dünyada gerekli sistem plugin'leri: Physics, UserCommands, SceneBroadcaster, Sensors (`ogre2`), Imu, Contact.
 - Spawn: `ros_gz_sim create -topic robot_description -name forklift_bot -z 0.0x`.
 - Robot model adı: **`forklift_bot`**.

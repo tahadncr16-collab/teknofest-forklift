@@ -28,8 +28,11 @@ diff_drive_controller:
     wheel_separation: 0.46
     wheel_radius: 0.08
 
-    # İdeal simülasyon tekerleri için çarpanlar 1.0; gerçek donanım kalibrasyonunda ayarlanır.
-    wheel_separation_multiplier: 1.0
+    # Gazebo DART silindir-düzlem temasında (teker genişliği 0.04 m) yerinde dönüşte
+    # etkin temas hattı iç kenara (~0.424 m) kaydığından /odom açısı gerçek açıdan ~%8
+    # eksik ölçülür. Kontrat §2 nominal wheel_separation (0.46 m) korunarak canlı
+    # IMU/GT kalibrasyonuyla wheel_separation_multiplier uygulanır (D-011).
+    wheel_separation_multiplier: 0.923
     left_wheel_radius_multiplier: 1.0
     right_wheel_radius_multiplier: 1.0
 
@@ -59,8 +62,9 @@ diff_drive_controller:
     # yayınlar; çift TF yayıncısı çakışmasını önlemek için burada false yapılır.
     enable_odom_tf: false
 
-    # 0.5 s boyunca komut gelmezse robot güvenli biçimde durur (teleop/nav kopma koruması).
-    cmd_vel_timeout: 0.5
+    # 0.25 s boyunca komut gelmezse robot güvenli biçimde durur (10 Hz teleop ve 20 Hz Nav2
+    # için 2.5–5x güvenli; bağlantı kopmasında süzülme mesafesini yarıya indirir).
+    cmd_vel_timeout: 0.25
     # Hız gürültüsünü yumuşatmak için 10 örneklik hareketli ortalama penceresi (100 ms @ 100 Hz).
     velocity_rolling_window_size: 10
 
@@ -76,7 +80,9 @@ diff_drive_controller:
         min_velocity: -0.5
         has_acceleration_limits: true
         max_acceleration: 1.0
-        max_deceleration: -1.0
+        # Normal Nav2 yavaşlaması velocity_smoother (-1.0 m/s²) ile yumuşak kalır;
+        # acil frende / e_stop durumunda duruş mesafesini ~v²/2a ≈ 0.05 m tutmak için -2.0 m/s².
+        max_deceleration: -2.0
         max_jerk: .NAN
         min_jerk: .NAN
 

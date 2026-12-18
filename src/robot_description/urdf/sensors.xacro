@@ -2,7 +2,7 @@
 <!--
   Amaç: LiDAR (gpu_lidar), IMU (imu) ve ön RGB-D kamera (rgbd_camera) link, joint ve Gazebo Harmonic sensör tanımları.
   Sahibi: sim-urdf-engineer
-  Kontrat: docs/INTERFACES.md §3, §4; docs/DECISIONS.md D-007
+  Kontrat: docs/INTERFACES.md §3, §4; docs/DECISIONS.md D-007, D-011
 -->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
@@ -52,7 +52,8 @@
       <!-- Kontrat §4: LaserScan frame_id = lidar_link -->
       <gz_frame_id>lidar_link</gz_frame_id>
       <always_on>true</always_on>
-      <visualize>true</visualize>
+      <!-- D-011: Gazebo GUI içinde ışın çizimi gereksiz render yükü oluşturur; görselleştirme RViz2'de /scan üzerinden yapılır -->
+      <visualize>false</visualize>
       <lidar>
         <scan>
           <horizontal>
@@ -172,7 +173,8 @@
       <update_rate>${camera_update_rate}</update_rate>
       <gz_frame_id>front_camera_optical_link</gz_frame_id>
       <always_on>true</always_on>
-      <visualize>true</visualize>
+      <!-- D-011: Gazebo GUI frustum çizimi kapatılarak render yükü azaltılır; görüntü akışı RViz2'den izlenir -->
+      <visualize>false</visualize>
       <camera>
         <optical_frame_id>front_camera_optical_link</optical_frame_id>
         <horizontal_fov>${camera_hfov}</horizontal_fov>

@@ -282,23 +282,98 @@ def capture_pose(
     return True
 
 
-def capture_rviz_screenshot(out_path: Path, wait_sec: float = 2.0) -> bool:
-    """X11 DISPLAY üzerinde açık RViz2 penceresini öne alıp scrot ile kaydeder."""
+def find_rviz_pid_in_pgid(sim_pgid: int) -> Optional[int]:
+    """
+    Yalnızca belirtilen PGID süreç grubunun içindeki rviz2 sürecinin PID'sini bulur.
+    Amaç: Kullanıcının ROS_DOMAIN_ID=0 üzerinde açık olabilecek kendi RViz2 penceresine
+    asla dokunmadan yalnızca bu denetim oturumuna ait RViz2 penceresini hedeflemek.
+    """
+    try:
+        res = subprocess.run(
+            ["ps", "-eo", "pid=,pgid=,comm="],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if res.returncode != 0:
+            return None
+        for line in res.stdout.splitlines():
+            parts = line.strip().split(None, 2)
+            if len(parts) < 3:
+                continue
+            pid_s, pgid_s, comm = parts
+            if int(pgid_s) == sim_pgid and "rviz2" in comm:
+                return int(pid_s)
+    except Exception:
+        return None
+    return None
+
+
+def capture_rviz_screenshot(
+    out_path: Path,
+    wait_sec: float = 2.0,
+    rviz_pid: Optional[int] = None,
+    sim_pgid: Optional[int] = None,
+) -> bool:
+    """
+    X11 DISPLAY üzerinde açık RViz2 penceresini öne alıp scrot ile kaydeder.
+    rviz_pid veya sim_pgid verilirse yalnızca ilgili PID'ye ait pencere aranır;
+    kullanıcının başka bir domain'deki RViz2 penceresi asla yakalanmaz.
+    """
     env = os.environ.copy()
     env.setdefault("DISPLAY", ":1")
-    search = subprocess.run(
-        ["xdotool", "search", "--name", "RViz"],
-        capture_output=True,
-        text=True,
-        env=env,
-        timeout=5,
-    )
-    win_ids = [w.strip() for w in search.stdout.splitlines() if w.strip()]
-    if not win_ids:
-        print("[UYARI] Açık RViz2 penceresi bulunamadı; rviz.png atlandı.")
-        return False
 
+    target_pid = rviz_pid
+    if target_pid is None and sim_pgid is not None:
+        target_pid = find_rviz_pid_in_pgid(sim_pgid)
+        if target_pid is None:
+            print(f"[UYARI] PGID={sim_pgid} içinde rviz2 süreci bulunamadı; {out_path.name} atlandı.")
+            return False
+
+    win_ids = []
+    if target_pid is not None:
+        # Önce yalnızca görünür pencereleri ara (Qt'nin görünmez yardımcı pencerelerini ele)
+        for extra in (["--onlyvisible", "--pid", str(target_pid)], ["--pid", str(target_pid)]):
+            search = subprocess.run(
+                ["xdotool", "search", *extra],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=5,
+            )
+            win_ids = [w.strip() for w in search.stdout.splitlines() if w.strip()]
+            if win_ids:
+                break
+        if not win_ids:
+            print(f"[UYARI] PID={target_pid} için X11 RViz2 penceresi bulunamadı; {out_path.name} atlandı.")
+            return False
+    else:
+        search = subprocess.run(
+            ["xdotool", "search", "--onlyvisible", "--name", "RViz"],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=5,
+        )
+        win_ids = [w.strip() for w in search.stdout.splitlines() if w.strip()]
+        if not win_ids:
+            print(f"[UYARI] Açık RViz2 penceresi bulunamadı; {out_path.name} atlandı.")
+            return False
+
+    # Birden fazla pencere dönmüşse başlığında RViz geçen en büyük/ana pencereyi seç
     win_id = win_ids[-1]
+    for candidate in win_ids:
+        name_res = subprocess.run(
+            ["xdotool", "getwindowname", candidate],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=3,
+        )
+        if "rviz" in name_res.stdout.lower():
+            win_id = candidate
+            break
+
     subprocess.run(
         ["xdotool", "windowactivate", "--sync", win_id],
         capture_output=True,
@@ -315,18 +390,27 @@ def capture_rviz_screenshot(out_path: Path, wait_sec: float = 2.0) -> bool:
         timeout=10,
     )
     if res.returncode != 0 or not out_path.exists():
-        # Aktif pencere yakalama başarısız olursa tam ekran fallback
+        # Yalnızca aktif pencere başarısız olursa pencereyi tekrar yükseltip dene
+        subprocess.run(
+            ["xdotool", "windowraise", win_id],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=5,
+        )
+        time.sleep(0.3)
         res = subprocess.run(
-            ["scrot", "-o", str(out_path)],
+            ["scrot", "-u", "-o", str(out_path)],
             capture_output=True,
             text=True,
             env=env,
             timeout=10,
         )
     if out_path.exists():
-        print(f"[OK] {out_path.name} kaydedildi (pencere ID: {win_id}).")
+        pid_note = f", PID={target_pid}" if target_pid is not None else ""
+        print(f"[OK] {out_path.name} kaydedildi (pencere ID: {win_id}{pid_note}).")
         return True
-    print(f"[HATA] rviz.png yakalanamadı: {res.stderr.strip()}")
+    print(f"[HATA] {out_path.name} yakalanamadı: {res.stderr.strip()}")
     return False
 
 

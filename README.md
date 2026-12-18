@@ -6,7 +6,7 @@ Yol haritası: Diff-drive şasi → EKF/SLAM/Nav2 → Forklift çatalı & klasik
 ## Durum
 - **Faz 0** ✅ Proje iskeleti, arayüz kontratı, ajan kuralları
 - **Faz 1** ✅ Temel diff-drive şasi + LiDAR / IMU / RGB-D kamera + Gazebo + RViz2 + WASD teleop (`ros2-verify` & `visual-inspection` PASS)
-- **Faz 1b** ✅ EKF (`robot_localization`) + SLAM (`slam_toolbox`) + kayıtlı `test_arena` haritası + AMCL + Nav2 (`TwistStamped`, izole `/cmd_vel/nav` → `twist_mux`), `smoke_test.sh`, `nav_smoke_test.sh` ve görsel denetim PASS
+- **Faz 1b** ✅ EKF (`robot_localization`) + SLAM (`slam_toolbox`) + 6 engelli slalom `test_arena` haritası + AMCL + akıcı `RegulatedPurePursuitController` (RPP) Nav2 (`TwistStamped`, izole `/cmd_vel/nav` → `twist_mux`), aktif `e_stop_guard` (`10.6 ms` fren), 500 Hz fizik + `lazy` RGB-D köprüsü (**RTF %100**), `smoke_test.sh`, süre eşikli `nav_smoke_test.sh` ve görsel denetim PASS
 - **Faz 2** ⏳ Forklift çatal mekanizması + klasik görsel algılama (`robot_perception`) + PID docking
 - **Faz 3** ⬜ 2 eksenli lazer tareti + HSV/derinlik hedef takibi
 - **Faz 4** ⬜ Tam otonom görev katmanı (`robot_mission`, Behavior Tree / durum makinesi)
