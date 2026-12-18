@@ -1,0 +1,28 @@
+# DECISIONS.md — Mimari Karar Kaydı
+
+Her karar: tarih, karar, gerekçe, etkilediği yer. Sahibi: coordinator.
+
+## D-001 (2026-12-18) Fazlı geliştirme
+Faz 1 temel şasi + sensörler → Faz 1b SLAM/EKF/Nav2 → Faz 2 forklift → Faz 3 taret + balon → Faz 4 yarı-otonom görev katmanı.
+Gerekçe: Önce ajan sisteminin işleyişini basit ve doğrulanabilir bir hedefte görmek.
+
+## D-002 Diferansiyel sürüş + 2 caster
+Gerekçe: Yerinde dönüş yük hizalamayı kolaylaştırır; Nav2 + `diff_drive_controller` Gazebo Harmonic'te en kararlı ikili; 4 teker skid-steer Gazebo'da sürtünme kaynaklı titreme üretir.
+
+## D-003 Modüler montaj noktaları baştan
+`forklift_mount_link` ve `turret_mount_link` Faz 1'de görselsiz olarak var. Gerekçe: Faz 2/3 eklentileri mevcut TF ağacını bozmadan bağlanır.
+
+## D-004 `ros2_control.xacro` sahipliği control-viz-engineer'da
+Gerekçe: Joint arayüzleri ve controller YAML'ı aynı elde olmalı; sim-urdf sadece include eder. Ajan çakışmasını önler.
+
+## D-005 twist_mux öncelik zinciri
+E-stop (255) > teleop (100) > docking (50) > nav (10). Yarı-otonom çalışmanın temelidir.
+
+## D-006 Git yalnızca coordinator'da
+Ajanlar commit atmaz; coordinator doğrulanmış işi Conventional Commits ile kaydeder (`feat(description): ...`).
+
+## D-007 LiDAR yerleşimi (geçici)
+Faz 1'de gövde üstü ön-orta. Faz 3'te taret LiDAR'ın arka sektörünü kapatabilir; o fazda yeniden değerlendirilecek (gerekirse LiDAR ön tampon seviyesine iner ve arka sektör maskelenir).
+
+## D-008 Ajan modelleri
+coordinator: Claude Opus 5.5 · sim-urdf: Gemini Neon · control-viz: Gemini Helium (High) · qa-bringup: Gemini Helium · visual-inspector: Gemini Neon.

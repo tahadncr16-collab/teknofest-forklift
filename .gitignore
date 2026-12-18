@@ -1,0 +1,12 @@
+# colcon çıktıları (repoya girmez)
+build/
+install/
+log/
+# Python
+__pycache__/
+*.pyc
+# Görsel denetim çıktıları (rapor PNG'leri sadece seçilenler commit'lenir)
+artifacts/
+# Editör
+.vscode/
+*.swp
