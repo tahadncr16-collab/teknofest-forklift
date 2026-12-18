@@ -1,30 +1,65 @@
 # robot_navigation
 
-Faz 1 kapsamında RViz2 görselleştirme profilini ve başlatma dosyasını içerir. Faz 1b'de SLAM (`slam_toolbox`), EKF (`robot_localization`) ve Nav2 yapılandırmaları bu pakete eklenecektir.
+Faz 1b kapsamında EKF (`robot_localization`), SLAM (`slam_toolbox`), Nav2 + AMCL otonom navigasyon yapılandırmalarını, kayıtlı `test_arena` haritasını ve RViz2 görselleştirme profillerini içerir.
 
 - **Sahibi:** `control-viz-engineer`
-- **Kontrat:** `docs/INTERFACES.md` §1, §3, §4
+- **Kontrat:** `docs/INTERFACES.md` §1, §2, §3, §4, §5 · `docs/DECISIONS.md` D-005, D-009
 
 ## İçerik
-- `rviz/sim.rviz`: Fixed Frame `odom`; ekranlar: `Grid`, `RobotModel` (`/robot_description`, Transient Local), `TF`, `LaserScan` (`/scan`), `FrontCamera` (`/front_camera/image_raw`), `Odometry` (`/odom`).
-- `launch/rviz.launch.py`: RViz2'yi `sim.rviz` ve `use_sim_time:=true` ile başlatır.
+- `config/ekf.yaml`: `ekf_filter_node` (`two_d_mode: true`, `frequency: 30.0`, `odom0: /odom` [`x, y, yaw`, `odom0_relative: true`], `imu0: /imu/data` [`vyaw`; ham lineer ivmeler ve sıfır kovaryanslı yönelim kapalı]).
+- `config/slam_toolbox.yaml`: Online async haritalama (`base_footprint`, `odom`, `map`, `/scan`, 0.05 m çözünürlük).
+- `config/nav2_params.yaml`: AMCL (`set_initial_pose: true`, `(0, 0, 0)`) + Nav2 (`DWBLocalPlanner`, `NavfnPlanner` A*, `SimpleSmoother`, `velocity_smoother`, `collision_monitor`). Tüm hız yayıncılarında `enable_stamped_cmd_vel: true`.
+- `maps/test_arena.yaml`, `maps/test_arena.pgm`: `slam_toolbox` ile taranıp kaydedilmiş 8×8 m arena haritası.
+- `launch/ekf.launch.py`: `ekf_filter_node` başlatıcı (`use_sim_time:=true`).
+- `launch/slam.launch.py`: `async_slam_toolbox_node` (otomatik lifecycle `configure -> activate`).
+- `launch/nav.launch.py`: `map_server`, `amcl` ve Nav2 düğümleri + lifecycle manager'lar (`use_sim_time:=true`, `map:=<test_arena.yaml>`).
+- `launch/rviz.launch.py`: RViz2 başlatıcı (`rviz_config:=<sim.rviz|nav.rviz>`).
+- `rviz/sim.rviz`: Fixed Frame `odom` (temel simülasyon görünümü).
+- `rviz/nav.rviz`: Fixed Frame `map` (Map, Global/Local Costmap, Global/Local Path, AMCL, Odometry `/odometry/filtered`, LaserScan, TF, RobotModel, FrontCamera).
+
+## `/cmd_vel` İzolasyon Zinciri (Jazzy `TwistStamped`)
+`controller_server` / `behavior_server` → `/cmd_vel_nav_raw` → `velocity_smoother` → `/cmd_vel_smoothed` → `collision_monitor` → `/cmd_vel/nav` (`twist_mux` öncelik 10) → `/cmd_vel`.
+
+`/cmd_vel` topic'inin tek yayıncısı `twist_mux`'tır.
 
 ## Çalıştırma
 ```bash
-ros2 launch robot_navigation rviz.launch.py
+# EKF (her modda aktif)
+ros2 launch robot_navigation ekf.launch.py use_sim_time:=true
+
+# Online SLAM haritalama
+ros2 launch robot_navigation slam.launch.py use_sim_time:=true
+
+# Kaydedilmiş harita ile AMCL + Nav2
+ros2 launch robot_navigation nav.launch.py use_sim_time:=true
+
+# RViz2 (navigasyon profili)
+ros2 launch robot_navigation rviz.launch.py rviz_config:=$(ros2 pkg prefix robot_navigation)/share/robot_navigation/rviz/nav.rviz
 ```
 
 ### Launch Argümanları
-| Argüman | Varsayılan | Açıklama |
-|---|---|---|
-| `use_sim_time` | `true` | `/clock` simülasyon saatini kullan |
-| `rviz_config` | `<pkg>/rviz/sim.rviz` | RViz2 profil dosya yolu |
+- `ekf.launch.py`: `use_sim_time` (`true`), `ekf_config` (`config/ekf.yaml`)
+- `slam.launch.py`: `use_sim_time` (`true`), `slam_params_file` (`config/slam_toolbox.yaml`), `autostart` (`true`), `use_lifecycle_manager` (`false`)
+- `nav.launch.py`: `use_sim_time` (`true`), `map` (`maps/test_arena.yaml`), `params_file` (`config/nav2_params.yaml`), `autostart` (`true`), `log_level` (`info`)
+- `rviz.launch.py`: `use_sim_time` (`true`), `rviz_config` (`rviz/sim.rviz`)
 
-## Dinlenen Topic'ler
-| Topic | Tip | QoS |
-|---|---|---|
-| `/robot_description` | `std_msgs/String` | Reliable, Transient Local |
-| `/tf`, `/tf_static` | `tf2_msgs/TFMessage` | RViz2 varsayılanı |
-| `/scan` | `sensor_msgs/LaserScan` | Reliable, Volatile |
-| `/front_camera/image_raw` | `sensor_msgs/Image` | Reliable, Volatile |
-| `/odom` | `nav_msgs/Odometry` | Reliable, Volatile |
+## Başlıca Topic ve Action'lar
+| Topic / Action | Tip | Yön | Not |
+|---|---|---|---|
+| `/odom` | `nav_msgs/Odometry` | Dinleme | EKF girişi (`x, y, yaw`, `odom0_relative: true`) |
+| `/imu/data` | `sensor_msgs/Imu` | Dinleme | EKF girişi (`vyaw`; cov `4e-8`) |
+| `/odometry/filtered` | `nav_msgs/Odometry` | Yayın / Dinleme | EKF çıkışı; Nav2 odometri kaynağı |
+| `/scan` | `sensor_msgs/LaserScan` | Dinleme | SLAM, AMCL, costmap ve collision_monitor |
+| `/map` | `nav_msgs/OccupancyGrid` | Yayın | `slam_toolbox` veya `map_server` |
+| `/amcl_pose` | `geometry_msgs/PoseWithCovarianceStamped` | Yayın | AMCL konum tahmini |
+| `/initialpose` | `geometry_msgs/PoseWithCovarianceStamped` | Dinleme | AMCL başlangıç pozu |
+| `/plan`, `/local_plan` | `nav_msgs/Path` | Yayın | Global / yerel rota |
+| `/cmd_vel_nav_raw`, `/cmd_vel_smoothed` | `geometry_msgs/TwistStamped` | İç | Nav2 ara hız topic'leri |
+| `/cmd_vel/nav` | `geometry_msgs/TwistStamped` | Yayın | `collision_monitor` çıkışı (`twist_mux` öncelik 10) |
+| `/navigate_to_pose` | `nav2_msgs/action/NavigateToPose` | Action Sunucu | `bt_navigator` |
+
+## Teknik Notlar
+- **IMU yönelim kovaryansı:** Canlı Gazebo Harmonic ölçümünde `/imu/data` mesajında `orientation_covariance` sıfır gelmektedir. Sıfır kovaryans EKF'te aşırı güven (`1e-9`) yaratabileceğinden `ekf.yaml` yalnızca fiziksel olarak tutarlı `angular_velocity` (`vyaw`, `4e-8 rad²/s²`) eksenini füzyona alır; ham lineer ivmeler (`ax, ay, az`) drift nedeniyle kapalıdır.
+- **Teker odometrisi `twist.linear.x` sıçramaları:** Gazebo Harmonic + `diff_drive_controller 4.43.1` ile yapılan canlı testlerde `pose.x` Gazebo gerçeğiyle milimetrik uyuşurken (`0.848 m` vs `0.849 m`), `twist.linear.x` değeri `0.40 m/s` sürüşte `0.77–0.96 m/s` sıçramalar üretmektedir. Bu nedenle `ekf.yaml`, ham hız yerine `odom0_relative: true`, `odom0_differential: false` ile `(x, y, yaw)` pozunu doğrudan füzyonlar (~1 cm uyum).
+- **Ayak izi ve inflation:** `footprint: [[0.30, 0.25], [0.30, -0.25], [-0.30, -0.25], [-0.30, 0.25]]`, `inflation_radius: 0.55`, `cost_scaling_factor: 3.0`.
+- **AMCL başlangıç pozu:** `planner_server`'ın `global_costmap` aktivasyonu `map -> odom` TF'ini beklediği için `amcl` içinde `set_initial_pose: true` (`0, 0, 0`) tanımlıdır; `/initialpose` ile her zaman güncellenebilir.

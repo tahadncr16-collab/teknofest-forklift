@@ -32,8 +32,8 @@ ros2 launch robot_control control.launch.py
 | Topic | Tip | Yön | Not |
 |---|---|---|---|
 | `/joint_states` | `sensor_msgs/JointState` | Yayın | `joint_state_broadcaster` |
-| `/odom` | `nav_msgs/Odometry` | Yayın | `diff_drive_controller` (`~/odom` remap, `odom → base_footprint`) |
-| `/tf` | `tf2_msgs/TFMessage` | Yayın | `enable_odom_tf: true` (Faz 1) |
+| `/odom` | `nav_msgs/Odometry` | Yayın | `diff_drive_controller` (`~/odom` remap, `odom → base_footprint`, ham teker odometrisi) |
+| `/tf` | `tf2_msgs/TFMessage` | Yayınlamaz | Faz 1b'de `enable_odom_tf: false`; `odom → base_footprint` TF'i EKF'ten gelir |
 | `/cmd_vel/teleop` | `geometry_msgs/TwistStamped` | Dinleme | `twist_mux` öncelik 100 |
 | `/cmd_vel/docking` | `geometry_msgs/TwistStamped` | Dinleme | `twist_mux` öncelik 50 |
 | `/cmd_vel/nav` | `geometry_msgs/TwistStamped` | Dinleme | `twist_mux` öncelik 10 |

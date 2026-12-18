@@ -1,14 +1,15 @@
 <?xml version="1.0"?>
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <!--
-  Amaç: Faz 1 tüm alt sistemlerini (description, gazebo, control, navigation/rviz) tek komutla başlatan bringup paketi manifesti.
+  Amaç: Faz 1b tüm alt sistemlerini (description, gazebo, control, navigation/EKF/SLAM/Nav2/rviz)
+        tek komutla başlatan bringup paketi manifesti.
   Sahibi: qa-bringup-engineer
   Kontrat: docs/INTERFACES.md §1, §8; AGENTS.md §4
 -->
 <package format="3">
   <name>robot_bringup</name>
-  <version>0.1.0</version>
-  <description>TEKNOFEST otonom forklift robotu (Faz 1) birleşik simülasyon bringup paketi.</description>
+  <version>0.2.0</version>
+  <description>TEKNOFEST otonom forklift robotu (Faz 1b) birleşik simülasyon ve navigasyon bringup paketi.</description>
   <maintainer email="team@teknofest-forklift.local">TEKNOFEST Forklift Team</maintainer>
   <license>MIT</license>
 

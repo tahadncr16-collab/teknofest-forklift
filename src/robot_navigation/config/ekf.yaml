@@ -1,0 +1,102 @@
+# Amaç: robot_localization EKF (ekf_filter_node) ile teker odometrisi (/odom) ve
+#       IMU açısal hız (/imu/data) verilerini füzyonlayıp /odometry/filtered ile
+#       odom -> base_footprint TF dönüşümünü yayınlamak.
+# Sahibi: control-viz-engineer
+# Bağlı olduğu kontrat: docs/INTERFACES.md §3, §4, §5; docs/DECISIONS.md D-009
+
+ekf_filter_node:
+  ros__parameters:
+    # Simülasyon saati (/clock) kullanımı zorunlu (AGENTS.md §4).
+    use_sim_time: true
+
+    # 30 Hz çıktı frekansı: robot_localization varsayılanı; headless simülasyonda
+    # update-rate taşmasını önlerken AMCL/Nav2 için fazlasıyla akıcıdır.
+    frequency: 30.0
+
+    # 0.1 s boyunca ölçüm gelmezse yalnızca tahmin (predict) adımı çalışır.
+    sensor_timeout: 0.1
+
+    # Düz depo/arena ortamı: z, roll, pitch ve ilgili hız/ivmeleri 0'a sabitler.
+    # Küçük zemin titreşimlerinin 2D navigasyon pozuna sızmasını engeller.
+    two_d_mode: true
+
+    # İleri tarihleme yok; TF damgaları doğrudan simülasyon saatiyle uyumlu.
+    transform_time_offset: 0.0
+    transform_timeout: 0.1
+
+    # Teşhis çıktısı varsayılan olarak açık (sorun halinde /diagnostics incelenir).
+    print_diagnostics: true
+    debug: false
+
+    # Faz 1b: odom -> base_footprint TF'inin tek sahibi EKF'tir
+    # (diff_drive_controller içinde enable_odom_tf: false).
+    publish_tf: true
+    publish_acceleration: false
+
+    # REP-105 çerçeveleri (kontrat §3, §5). world_frame=odom -> yerel sürekli füzyon.
+    map_frame: map
+    odom_frame: odom
+    base_link_frame: base_footprint
+    world_frame: odom
+
+    # ---- Giriş 1: Teker odometrisi (/odom) ----
+    # Sıra: [x, y, z, roll, pitch, yaw, vx, vy, vz, vroll, vpitch, vyaw, ax, ay, az]
+    # Canlı doğrulama bulgusu (Gazebo Harmonic + diff_drive_controller 4.43.1):
+    # - /odom pose.x gerçek Gazebo konumuyla milimetrik uyuşur (0.848 m vs GT 0.849 m).
+    # - Ancak /odom twist.linear.x simülasyon adımında 0.4 m/s yerine 0.77-0.96 m/s
+    #   sıçramalar ürettiği için doğrudan hız füzyonu ~1.5x ölçek hatasına yol açar;
+    #   odom0_differential: true da türev gürültüsüyle ~%13 sapma bıraktı.
+    # - odom0_relative: true ve odom0_differential: false ile poz (x, y, yaw)
+    #   doğrudan füzyonlanır; sonuç ham /odom ile ~1 cm içinde birebir uyumludur.
+    odom0: /odom
+    odom0_config: [true,  true,  false,
+                   false, false, true,
+                   false, false, false,
+                   false, false, false,
+                   false, false, false]
+    odom0_queue_size: 5
+    odom0_nodelay: false
+    odom0_differential: false
+    odom0_relative: true
+
+    # ---- Giriş 2: IMU (/imu/data) ----
+    # Canlı ölçüm bulgusu (Gazebo Harmonic ros_gz_bridge):
+    # - orientation_covariance tamamen sıfır ([0..0]) yayınlanıyor; sıfır kovaryans
+    #   EKF'te aşırı güvene (1e-9) ve filtre kilitlenmesine yol açabileceğinden
+    #   yaw yönelimi kapalı tutulur.
+    # - angular_velocity_covariance [4e-8, 4e-8, 4e-8] (sensors.xacro stddev=0.0002)
+    #   fiziksel olarak doğru ve tutarlıdır; yalnızca vyaw füzyona alınır.
+    # - Ham lineer ivmeler (ax, ay, az) integral drift'ini önlemek için KESİNLİKLE false.
+    imu0: /imu/data
+    imu0_config: [false, false, false,
+                  false, false, false,
+                  false, false, false,
+                  false, false, true,
+                  false, false, false]
+    imu0_queue_size: 10
+    imu0_nodelay: false
+    imu0_differential: false
+    imu0_relative: false
+    imu0_remove_gravitational_acceleration: false
+
+    # Süreç gürültü kovaryansı (15x15 diyagonal):
+    # x, y, yaw tahmin belirsizliği düşük-orta; vx/vyaw değerleri ölçüm güncellemelerine
+    # hızlı yanıt verecek kadar geniş tutulur.
+    process_noise_covariance: [0.05, 0.0,  0.0,  0.0,  0.0,  0.0,  0.0,   0.0,   0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,
+                               0.0,  0.05, 0.0,  0.0,  0.0,  0.0,  0.0,   0.0,   0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,
+                               0.0,  0.0,  0.06, 0.0,  0.0,  0.0,  0.0,   0.0,   0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,
+                               0.0,  0.0,  0.0,  0.03, 0.0,  0.0,  0.0,   0.0,   0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,
+                               0.0,  0.0,  0.0,  0.0,  0.03, 0.0,  0.0,   0.0,   0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,
+                               0.0,  0.0,  0.0,  0.0,  0.0,  0.06, 0.0,   0.0,   0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,
+                               0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.025, 0.0,   0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,
+                               0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,   0.025, 0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,
+                               0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,   0.0,   0.04, 0.0,  0.0,  0.0,  0.0,  0.0,  0.0,
+                               0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,   0.0,   0.0,  0.01, 0.0,  0.0,  0.0,  0.0,  0.0,
+                               0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,   0.0,   0.0,  0.0,  0.01, 0.0,  0.0,  0.0,  0.0,
+                               0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,   0.0,   0.0,  0.0,  0.0,  0.02, 0.0,  0.0,  0.0,
+                               0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,   0.0,   0.0,  0.0,  0.0,  0.0,  0.01, 0.0,  0.0,
+                               0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,   0.0,   0.0,  0.0,  0.0,  0.0,  0.0,  0.01, 0.0,
+                               0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,   0.0,   0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.015]
+
+    # Başlangıç tahmin belirsizliği: ilk ölçümlerle hızlı yakınsama için düşük diyagonal.
+    initial_estimate_covariance: [1e-9, 1e-9, 1e-9, 1e-9, 1e-9, 1e-9, 1e-9, 1e-9, 1e-9, 1e-9, 1e-9, 1e-9, 1e-9, 1e-9, 1e-9]

@@ -6,8 +6,8 @@ Yol haritası: Diff-drive şasi → EKF/SLAM/Nav2 → Forklift çatalı & klasik
 ## Durum
 - **Faz 0** ✅ Proje iskeleti, arayüz kontratı, ajan kuralları
 - **Faz 1** ✅ Temel diff-drive şasi + LiDAR / IMU / RGB-D kamera + Gazebo + RViz2 + WASD teleop (`ros2-verify` & `visual-inspection` PASS)
-- **Faz 1b** ⏳ EKF (`robot_localization`) + SLAM (`slam_toolbox`) + Nav2
-- **Faz 2** ⬜ Forklift çatal mekanizması + klasik görsel algılama (`robot_perception`) + PID docking
+- **Faz 1b** ✅ EKF (`robot_localization`) + SLAM (`slam_toolbox`) + kayıtlı `test_arena` haritası + AMCL + Nav2 (`TwistStamped`, izole `/cmd_vel/nav` → `twist_mux`), `smoke_test.sh`, `nav_smoke_test.sh` ve görsel denetim PASS
+- **Faz 2** ⏳ Forklift çatal mekanizması + klasik görsel algılama (`robot_perception`) + PID docking
 - **Faz 3** ⬜ 2 eksenli lazer tareti + HSV/derinlik hedef takibi
 - **Faz 4** ⬜ Tam otonom görev katmanı (`robot_mission`, Behavior Tree / durum makinesi)
 
@@ -18,6 +18,7 @@ Yol haritası: Diff-drive şasi → EKF/SLAM/Nav2 → Forklift çatalı & klasik
 - [AGENTS.md](AGENTS.md): Geliştirme kuralları ve ajan sahiplikleri
 - [docs/INTERFACES.md](docs/INTERFACES.md): TF ağacı, topic'ler, paketler (tek doğru kaynak)
 - [docs/DECISIONS.md](docs/DECISIONS.md): Mimari kararlar
+- [docs/PHASE1B_PLAN.md](docs/PHASE1B_PLAN.md): Faz 1b EKF/SLAM/Nav2 uygulama planı
 
 ## Çalıştırma
 ```bash
@@ -25,9 +26,19 @@ cd ~/.gemini/antigravity/scratch/teknofest_forklift_ws
 source /opt/ros/jazzy/setup.bash
 colcon build --symlink-install && source install/setup.bash
 
-# 1. Terminal — Gazebo GUI + RViz2
+# Varsayılan: Gazebo GUI + kontrol + EKF + RViz2 (sim.rviz)
 ros2 launch robot_bringup sim.launch.py
 
-# 2. Terminal — WASD / ok tuşlarıyla sürüş
+# SLAM modu: EKF + slam_toolbox + RViz2 (nav.rviz)
+ros2 launch robot_bringup sim.launch.py nav_mode:=slam
+
+# Otonom navigasyon modu: EKF + map_server + AMCL + Nav2 + RViz2 (nav.rviz)
+ros2 launch robot_bringup sim.launch.py nav_mode:=nav
+
+# 2. Terminal — WASD / ok tuşlarıyla manuel sürüş (teleop öncelik 100 > nav 10)
 ros2 run robot_control wasd_teleop
+
+# Doğrulama testleri (headless)
+bash tests/smoke_test.sh
+bash tests/nav_smoke_test.sh
 ```

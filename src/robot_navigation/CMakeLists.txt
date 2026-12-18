@@ -1,13 +1,13 @@
-# Amaç: robot_navigation paketinin RViz2 profilini (rviz/) ve launch dosyalarını kurmak.
+# Amaç: robot_navigation paketinin config, maps, launch ve rviz dizinlerini kurmak.
 # Sahibi: control-viz-engineer
-# Bağlı olduğu kontrat: docs/INTERFACES.md §1
+# Bağlı olduğu kontrat: docs/INTERFACES.md §1, §5
 
 cmake_minimum_required(VERSION 3.8)
 project(robot_navigation)
 
 find_package(ament_cmake REQUIRED)
 
-install(DIRECTORY rviz launch
+install(DIRECTORY config maps launch rviz
   DESTINATION share/${PROJECT_NAME}
 )
 

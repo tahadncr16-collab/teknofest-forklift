@@ -120,23 +120,27 @@ else
   record_fail "Kontrolcüler active değil"
 fi
 
-# 5. Topic Hz kontrolleri (±%20 tolerans; /clock sadece akış kontrolü)
+# 5. Topic Hz kontrolleri (±%20 tolerans; /clock duvar saati, sensörler AGENTS.md §4 gereği sim-time ile ölçülür)
 echo ""
 echo "=== 5. Topic Hz kontrolleri ==="
 check_topic_hz() {
   local topic="$1"
   local min_hz="$2"
   local max_hz="$3"
+  local time_flag="${4:--s}"
   local out
-  out="$(timeout 8 ros2 topic hz "${topic}" 2>&1 || true)"
+  # Gazebo RTF < 1.0 olduğunda duvar saati gerçek sensör hızını düşük gösterir;
+  # bu nedenle sensör topic'leri -s (--use-sim-time), /clock ise --wall-time ile ölçülür.
+  # İlk örnek pencere ısınmasında dalgalanabildiği için en güncel (son) average rate alınır.
+  out="$(timeout 8 ros2 topic hz "${time_flag}" "${topic}" 2>&1 || true)"
   local rate
-  rate="$(echo "${out}" | grep -m1 "average rate:" | awk '{print $3}' || true)"
+  rate="$(echo "${out}" | grep "average rate:" | tail -n 1 | awk '{print $3}' || true)"
   if [[ -z "${rate}" ]]; then
     echo "  ${topic}: VERİ YOK"
     record_fail "topic ${topic} veri üretmiyor"
     return
   fi
-  echo "  ${topic}: ${rate} Hz (beklenen: ${min_hz}–${max_hz} Hz)"
+  echo "  ${topic}: ${rate} Hz (beklenen: ${min_hz}–${max_hz} Hz, mod: ${time_flag})"
   if python3 -c "import sys; r=float('${rate}'); sys.exit(0 if ${min_hz} <= r <= ${max_hz} else 1)"; then
     record_pass "topic ${topic} (${rate} Hz)"
   else
@@ -144,12 +148,12 @@ check_topic_hz() {
   fi
 }
 
-check_topic_hz "/clock" 1.0 10000.0
-check_topic_hz "/scan" 8.0 12.0
-check_topic_hz "/imu/data" 80.0 120.0
-check_topic_hz "/front_camera/image_raw" 24.0 36.0
-check_topic_hz "/odom" 40.0 120.0
-check_topic_hz "/joint_states" 40.0 120.0
+check_topic_hz "/clock" 1.0 10000.0 "--wall-time"
+check_topic_hz "/scan" 8.0 12.0 "-s"
+check_topic_hz "/imu/data" 80.0 120.0 "-s"
+check_topic_hz "/front_camera/image_raw" 24.0 36.0 "-s"
+check_topic_hz "/odom" 40.0 120.0 "-s"
+check_topic_hz "/joint_states" 40.0 120.0 "-s"
 
 # 6. TF ağacı kontrolü
 echo ""
