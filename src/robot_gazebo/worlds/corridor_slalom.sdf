@@ -1,0 +1,398 @@
+<?xml version="1.0" ?>
+<!--
+  Amaç: 20.0 m x 5.0 m kapalı koridor, 11 kademeli slalom engeli, çarpışmasız bitiş hedef pedi
+        ve 500 Hz fizik adımlı uzun koridor Gazebo Harmonic dünyası.
+  Sahibi: sim-urdf-engineer
+  Kontrat: docs/INTERFACES.md §6 (dünya adı: corridor_slalom; 20 m x 5 m; 11 sabit slalom engeli;
+           0.002 s fizik adımı; Physics, UserCommands, SceneBroadcaster, Sensors ogre2, Imu, Contact);
+           AGENTS.md §3, §4
+-->
+<sdf version="1.9">
+  <world name="corridor_slalom">
+
+    <!-- Fizik adımı 2 ms (500 Hz): 100 Hz controller_manager ve 100 Hz IMU'nun tam 5 katı;
+         tekerlek-zemin temas kararlılığını korurken uzun koridor simülasyonunda yüksek RTF sağlar -->
+    <physics name="2ms" type="ignored">
+      <max_step_size>0.002</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+
+    <!-- Kontrat §6: Gerekli Gazebo Harmonic sistem eklentileri (test_arena.sdf ile birebir aynı) -->
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <!-- Ogre2, gpu_lidar ve rgbd_camera için Gazebo Harmonic'in standart render motorudur -->
+      <render_engine>ogre2</render_engine>
+    </plugin>
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+    <plugin filename="gz-sim-contact-system" name="gz::sim::systems::Contact"/>
+
+    <scene>
+      <ambient>0.45 0.45 0.45 1.0</ambient>
+      <background>0.75 0.82 0.90 1.0</background>
+      <shadows>true</shadows>
+    </scene>
+
+    <!-- Güneş ışığı: görsel denetim ve RGB-D kamera kontrastı için üstten açılı yönlü ışık -->
+    <light type="directional" name="sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>8.5 0 12 0 0 0</pose>
+      <diffuse>0.85 0.85 0.85 1</diffuse>
+      <specular>0.2 0.2 0.2 1</specular>
+      <attenuation>
+        <range>1000</range>
+        <constant>0.9</constant>
+        <linear>0.01</linear>
+        <quadratic>0.001</quadratic>
+      </attenuation>
+      <direction>-0.5 0.1 -0.9</direction>
+    </light>
+
+    <!-- ======================== DÜZ ZEMİN (z = 0) ======================== -->
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>100 100</size>
+            </plane>
+          </geometry>
+          <surface>
+            <friction>
+              <ode>
+                <!-- Standart beton/depo zemini sürtünme katsayısı (teker kaymasını önler) -->
+                <mu>1.0</mu>
+                <mu2>1.0</mu2>
+              </ode>
+            </friction>
+          </surface>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>100 100</size>
+            </plane>
+          </geometry>
+          <material>
+            <ambient>0.65 0.65 0.65 1</ambient>
+            <diffuse>0.70 0.70 0.70 1</diffuse>
+            <specular>0.1 0.1 0.1 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ======================== 20.0 m x 5.0 m KORİDOR DUVARLARI ======================== -->
+    <!-- İç net alan: x in [-1.5, +18.5] (20.0 m), y in [-2.5, +2.5] (5.0 m).
+         Duvar kalınlığı 0.2 m, yükseklik 1.0 m (z = 0.50 m merkezi ile zemine tam oturur).
+         Ön/arka duvarlar 5.4 m genişlikte tutularak köşelerde boşluk veya iç içe geçme engellenir. -->
+    <model name="corridor_walls">
+      <static>true</static>
+
+      <!-- Arka duvar (-x): iç yüz x = -1.5 m -->
+      <link name="wall_back">
+        <pose>-1.6 0.0 0.5 0 0 0</pose>
+        <collision name="collision">
+          <geometry><box><size>0.2 5.4 1.0</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>0.2 5.4 1.0</size></box></geometry>
+          <material>
+            <ambient>0.55 0.58 0.62 1</ambient>
+            <diffuse>0.60 0.63 0.67 1</diffuse>
+          </material>
+        </visual>
+      </link>
+
+      <!-- Ön / bitiş duvarı (+x): iç yüz x = +18.5 m -->
+      <link name="wall_front">
+        <pose>18.6 0.0 0.5 0 0 0</pose>
+        <collision name="collision">
+          <geometry><box><size>0.2 5.4 1.0</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>0.2 5.4 1.0</size></box></geometry>
+          <material>
+            <ambient>0.55 0.58 0.62 1</ambient>
+            <diffuse>0.60 0.63 0.67 1</diffuse>
+          </material>
+        </visual>
+      </link>
+
+      <!-- Sol duvar (+y): iç yüz y = +2.5 m, x in [-1.5, +18.5] -->
+      <link name="wall_left">
+        <pose>8.5 2.6 0.5 0 0 0</pose>
+        <collision name="collision">
+          <geometry><box><size>20.0 0.2 1.0</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>20.0 0.2 1.0</size></box></geometry>
+          <material>
+            <ambient>0.55 0.58 0.62 1</ambient>
+            <diffuse>0.60 0.63 0.67 1</diffuse>
+          </material>
+        </visual>
+      </link>
+
+      <!-- Sağ duvar (-y): iç yüz y = -2.5 m, x in [-1.5, +18.5] -->
+      <link name="wall_right">
+        <pose>8.5 -2.6 0.5 0 0 0</pose>
+        <collision name="collision">
+          <geometry><box><size>20.0 0.2 1.0</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>20.0 0.2 1.0</size></box></geometry>
+          <material>
+            <ambient>0.55 0.58 0.62 1</ambient>
+            <diffuse>0.60 0.63 0.67 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ======================== BİTİŞ HEDEF BÖLGESİ (GÖRSEL, ÇARPIŞMASIZ) ======================== -->
+    <!-- Bitiş noktası (17.4, 0.0) için yalnızca görsel işaretleme; <collision> bilerek eklenmez ki
+         robot temas/takılma yaşamadan hedef pedine rahatça ulaşabilsin. z=0.002 m (kalınlık 0.004 m)
+         zemin düzlemiyle z-fighting oluşmasını engeller ve LiDAR düzleminin (z=0.30 m) çok altındadır. -->
+    <model name="goal_zone_marker">
+      <static>true</static>
+      <link name="link">
+        <!-- Bitiş hedef pedi: merkez (17.4, 0.0), 1.20 x 1.20 m canlı yeşil kare -->
+        <visual name="goal_pad">
+          <pose>17.4 0.0 0.002 0 0 0</pose>
+          <cast_shadows>false</cast_shadows>
+          <geometry>
+            <box><size>1.20 1.20 0.004</size></box>
+          </geometry>
+          <material>
+            <ambient>0.12 0.72 0.28 1</ambient>
+            <diffuse>0.18 0.85 0.35 1</diffuse>
+            <specular>0.05 0.05 0.05 1</specular>
+          </material>
+        </visual>
+        <!-- Bitiş hattı şeridi: x = 16.75 m boyunca koridor enine görsel sınır çizgisi -->
+        <visual name="finish_line">
+          <pose>16.75 0.0 0.002 0 0 0</pose>
+          <cast_shadows>false</cast_shadows>
+          <geometry>
+            <box><size>0.12 4.80 0.004</size></box>
+          </geometry>
+          <material>
+            <ambient>0.20 0.82 0.35 1</ambient>
+            <diffuse>0.25 0.92 0.42 1</diffuse>
+            <specular>0.05 0.05 0.05 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ======================== 11 KADEMELİ SLALOM ENGELİ (Kontrat §6) ======================== -->
+    <!-- Robot (0, 0, 0) noktasında temiz alanda doğar ve (17.4, 0.0) bitiş bölgesine doğru her geçitte
+         en az 1.35 m serbest açıklık bırakan kesintisiz S-kavisli slalom yapar.
+         Tüm engeller z = yükseklik / 2 ile zemine tam oturur ve LiDAR düzleminin (z = 0.30 m)
+         oldukça üzerinde (0.70-0.90 m) yüksekliğe sahiptir. -->
+
+    <!-- Engel 1: Mavi kutu — (2.0, +0.85, 0.40), 0.70 x 0.70 x 0.80 m -->
+    <model name="corridor_box_1">
+      <static>true</static>
+      <pose>2.0 0.85 0.40 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><box><size>0.70 0.70 0.80</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>0.70 0.70 0.80</size></box></geometry>
+          <material>
+            <ambient>0.12 0.36 0.78 1</ambient>
+            <diffuse>0.18 0.48 0.90 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Engel 2: Kırmızı silindir — (3.7, -0.95, 0.425), r=0.35, h=0.85 m -->
+    <model name="corridor_cyl_1">
+      <static>true</static>
+      <pose>3.7 -0.95 0.425 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><cylinder><radius>0.35</radius><length>0.85</length></cylinder></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><cylinder><radius>0.35</radius><length>0.85</length></cylinder></geometry>
+          <material>
+            <ambient>0.78 0.16 0.14 1</ambient>
+            <diffuse>0.90 0.22 0.18 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Engel 3: Sarı kutu — (5.4, +0.15, 0.375), 0.65 x 0.75 x 0.75 m -->
+    <model name="corridor_box_2">
+      <static>true</static>
+      <pose>5.4 0.15 0.375 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><box><size>0.65 0.75 0.75</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>0.65 0.75 0.75</size></box></geometry>
+          <material>
+            <ambient>0.82 0.72 0.12 1</ambient>
+            <diffuse>0.95 0.84 0.18 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Engel 4: Turkuaz raf bariyeri — (7.2, +1.35, 0.45), 1.10 x 0.50 x 0.90 m -->
+    <model name="corridor_aisle_1">
+      <static>true</static>
+      <pose>7.2 1.35 0.45 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><box><size>1.10 0.50 0.90</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>1.10 0.50 0.90</size></box></geometry>
+          <material>
+            <ambient>0.08 0.60 0.62 1</ambient>
+            <diffuse>0.12 0.76 0.76 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Engel 5: Yeşil silindir — (7.4, -1.15, 0.425), r=0.32, h=0.85 m -->
+    <model name="corridor_cyl_2">
+      <static>true</static>
+      <pose>7.4 -1.15 0.425 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><cylinder><radius>0.32</radius><length>0.85</length></cylinder></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><cylinder><radius>0.32</radius><length>0.85</length></cylinder></geometry>
+          <material>
+            <ambient>0.14 0.62 0.24 1</ambient>
+            <diffuse>0.20 0.78 0.32 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Engel 6: Turuncu kutu — (9.3, +0.45, 0.375), 0.75 x 0.65 x 0.75 m, yaw 0.25 -->
+    <model name="corridor_box_3">
+      <static>true</static>
+      <pose>9.3 0.45 0.375 0 0 0.25</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><box><size>0.75 0.65 0.75</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>0.75 0.65 0.75</size></box></geometry>
+          <material>
+            <ambient>0.85 0.42 0.10 1</ambient>
+            <diffuse>0.96 0.52 0.14 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Engel 7: Lacivert raf bariyeri — (11.0, -1.05, 0.425), 1.00 x 0.45 x 0.85 m, yaw -0.15 -->
+    <model name="corridor_aisle_2">
+      <static>true</static>
+      <pose>11.0 -1.05 0.425 0 0 -0.15</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><box><size>1.00 0.45 0.85</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>1.00 0.45 0.85</size></box></geometry>
+          <material>
+            <ambient>0.10 0.18 0.48 1</ambient>
+            <diffuse>0.15 0.26 0.64 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Engel 8: Kırmızı silindir — (12.7, +1.10, 0.45), r=0.35, h=0.90 m -->
+    <model name="corridor_cyl_3">
+      <static>true</static>
+      <pose>12.7 1.10 0.45 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><cylinder><radius>0.35</radius><length>0.90</length></cylinder></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><cylinder><radius>0.35</radius><length>0.90</length></cylinder></geometry>
+          <material>
+            <ambient>0.78 0.16 0.14 1</ambient>
+            <diffuse>0.90 0.22 0.18 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Engel 9: Mavi kutu — (13.9, -0.35, 0.375), 0.65 x 0.65 x 0.75 m, yaw -0.20 -->
+    <model name="corridor_box_4">
+      <static>true</static>
+      <pose>13.9 -0.35 0.375 0 0 -0.20</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><box><size>0.65 0.65 0.75</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>0.65 0.65 0.75</size></box></geometry>
+          <material>
+            <ambient>0.12 0.36 0.78 1</ambient>
+            <diffuse>0.18 0.48 0.90 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Engel 10: Yeşil kutu — (15.5, +0.90, 0.35), 0.75 x 0.55 x 0.70 m, yaw 0.20 -->
+    <model name="corridor_box_5">
+      <static>true</static>
+      <pose>15.5 0.90 0.35 0 0 0.20</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><box><size>0.75 0.55 0.70</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>0.75 0.55 0.70</size></box></geometry>
+          <material>
+            <ambient>0.14 0.62 0.24 1</ambient>
+            <diffuse>0.20 0.78 0.32 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Engel 11: Sarı silindir — (15.7, -1.35, 0.425), r=0.30, h=0.85 m -->
+    <model name="corridor_cyl_4">
+      <static>true</static>
+      <pose>15.7 -1.35 0.425 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><cylinder><radius>0.30</radius><length>0.85</length></cylinder></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><cylinder><radius>0.30</radius><length>0.85</length></cylinder></geometry>
+          <material>
+            <ambient>0.82 0.72 0.12 1</ambient>
+            <diffuse>0.95 0.84 0.18 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+  </world>
+</sdf>

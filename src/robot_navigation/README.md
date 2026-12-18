@@ -10,6 +10,7 @@ Faz 1b kapsamında EKF (`robot_localization`), SLAM (`slam_toolbox`), Nav2 + AMC
 - `config/slam_toolbox.yaml`: Online async haritalama (`base_footprint`, `odom`, `map`, `/scan`, 0.05 m çözünürlük).
 - `config/nav2_params.yaml`: AMCL (`set_initial_pose: true`, `(0, 0, 0)`, `max_beams: 72`, `alpha1..4: 0.15`, `update_min_d/a: 0.10`) + Nav2 (`RegulatedPurePursuitController`, `NavfnPlanner` A*, `SimpleSmoother`, `velocity_smoother`, `collision_monitor` `0.45 s`). Tüm hız yayıncılarında `enable_stamped_cmd_vel: true`.
 - `maps/test_arena.yaml`, `maps/test_arena.pgm`: `slam_toolbox` ile taranıp kaydedilmiş 6 engelli 8×8 m slalom arena haritası (`162×162`, `0.05 m/pix`, `origin: [-4.047, -4.055, 0]`).
+- `maps/corridor_slalom.yaml`, `maps/corridor_slalom.pgm`: `slam_toolbox` ile taranıp kaydedilmiş 11 engelli 20×5 m uzun slalom koridor haritası (`401×103`, `0.05 m/pix`, `origin: [-1.554, -2.595, 0]`).
 - `launch/ekf.launch.py`: `ekf_filter_node` başlatıcı (`use_sim_time:=true`).
 - `launch/slam.launch.py`: `async_slam_toolbox_node` (otomatik lifecycle `configure -> activate`).
 - `launch/nav.launch.py`: `map_server`, `amcl` ve Nav2 düğümleri + lifecycle manager'lar (`use_sim_time:=true`, `map:=<test_arena.yaml>`).
@@ -32,6 +33,10 @@ ros2 launch robot_navigation slam.launch.py use_sim_time:=true
 
 # Kaydedilmiş harita ile AMCL + Nav2
 ros2 launch robot_navigation nav.launch.py use_sim_time:=true
+
+# Uzun 20×5 m slalom koridoru haritası ile tam simülasyon + AMCL + Nav2
+ros2 launch robot_bringup sim.launch.py nav_mode:=nav world:=corridor_slalom.sdf \
+  map:=$(ros2 pkg prefix robot_navigation)/share/robot_navigation/maps/corridor_slalom.yaml
 
 # RViz2 (navigasyon profili)
 ros2 launch robot_navigation rviz.launch.py rviz_config:=$(ros2 pkg prefix robot_navigation)/share/robot_navigation/rviz/nav.rviz

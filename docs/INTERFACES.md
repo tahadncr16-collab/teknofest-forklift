@@ -111,6 +111,20 @@ Joint isimleri sabittir: `left_wheel_joint`, `right_wheel_joint`. `ros2_control.
   4. `obstacle_box_2` (yeşil kutu): `(-2.00, 1.55)`, `0.70 × 0.55 × 0.70 m`, yaw `-0.25`
   5. `obstacle_cylinder_2` (sarı slalom silindiri): `(-1.35, -0.55)`, `r=0.28, h=0.90 m`
   6. `obstacle_box_3` (turuncu/gri köşe kutusu): `(-2.20, -2.35)`, `0.75 × 0.50 × 0.65 m`, yaw `0.35`
+- **İkincil uzun koridor dünyası:** `robot_gazebo/worlds/corridor_slalom.sdf` (**dünya adı `corridor_slalom`**), haritası `robot_navigation/maps/corridor_slalom.{yaml,pgm}`:
+  - Boyut: **20 m × 5.0 m** (`x ∈ [-1.5, +18.5]`, `y ∈ [-2.5, +2.5]`), fizik adımı `0.002 s` (500 Hz), doğma `(0, 0, 0)` temiz, bitiş alanı `(17.4, 0.0)`.
+  - **11 kademeli slalom engeli** (her geçiş ≥ 1.35 m genişlikte, kesintisiz S-kavisli slalom):
+    1. `corridor_box_1` (mavi): `(2.0, +0.85)`, `0.70 × 0.70 × 0.80 m`
+    2. `corridor_cyl_1` (kırmızı): `(3.7, -0.95)`, `r=0.35, h=0.85 m`
+    3. `corridor_box_2` (sarı): `(5.4, +0.15)`, `0.65 × 0.75 × 0.75 m`
+    4. `corridor_aisle_1` (turkuaz): `(7.2, +1.35)`, `1.10 × 0.50 × 0.90 m`
+    5. `corridor_cyl_2` (yeşil): `(7.4, -1.15)`, `r=0.32, h=0.85 m`
+    6. `corridor_box_3` (turuncu): `(9.3, +0.45)`, `0.75 × 0.65 × 0.75 m`, yaw `0.25`
+    7. `corridor_aisle_2` (lacivert): `(11.0, -1.05)`, `1.00 × 0.45 × 0.85 m`, yaw `-0.15`
+    8. `corridor_cyl_3` (kırmızı): `(12.7, +1.10)`, `r=0.35, h=0.90 m`
+    9. `corridor_box_4` (mavi): `(13.9, -0.35)`, `0.65 × 0.65 × 0.75 m`, yaw `-0.20`
+    10. `corridor_box_5` (yeşil): `(15.5, +0.90)`, `0.75 × 0.55 × 0.70 m`, yaw `0.20`
+    11. `corridor_cyl_4` (sarı): `(15.7, -1.35)`, `r=0.30, h=0.85 m`
 - `ros_gz_bridge` (`config/bridge.yaml`): ağır RGB-D kamera/derinlik/nokta bulutu topic'leri `lazy: true` ile yalnızca abone varken köprülenir (D-011).
 - Dünyada gerekli sistem plugin'leri: Physics, UserCommands, SceneBroadcaster, Sensors (`ogre2`), Imu, Contact.
 - Spawn: `ros_gz_sim create -topic robot_description -name forklift_bot -z 0.0x`.
@@ -137,6 +151,9 @@ ros2 launch robot_bringup sim.launch.py nav_mode:=slam
 
 # Otonom navigasyon modu: EKF + map_server + AMCL + Nav2 + RViz2 (nav.rviz, Fixed Frame: map)
 ros2 launch robot_bringup sim.launch.py nav_mode:=nav
+
+# Uzun 20 m x 5 m, 11 engelli slalom koridoru (mevcut kod değiştirilmeden)
+ros2 launch robot_bringup sim.launch.py nav_mode:=nav world:=corridor_slalom.sdf map:=$(ros2 pkg prefix robot_navigation)/share/robot_navigation/maps/corridor_slalom.yaml
 
 # Headless otomasyon / test
 ros2 launch robot_bringup sim.launch.py nav_mode:=nav headless:=true rviz:=false

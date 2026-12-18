@@ -5,10 +5,11 @@
 -->
 # robot_gazebo
 
-TEKNOFEST otonom lojistik forklift robotunun Gazebo Harmonic simülasyon dünyası (`test_arena`), `ros_gz_bridge` sensör köprüsü ve başlatıcısı.
+TEKNOFEST otonom lojistik forklift robotunun Gazebo Harmonic simülasyon dünyaları (`test_arena`, `corridor_slalom`), `ros_gz_bridge` sensör köprüsü ve başlatıcısı.
 
 ## Dosya Yapısı
-- `worlds/test_arena.sdf` — `test_arena` adlı 8×8 m duvarlı, 6 sabit slalom/koridor engelli ve 500 Hz (`0.002 s`) fizik adımlı düz zemin dünyası (`ogre2` render motoru, Physics/UserCommands/SceneBroadcaster/Sensors/Imu/Contact eklentileri; bkz. D-011)
+- `worlds/test_arena.sdf` — Varsayılan `test_arena` adlı 8×8 m duvarlı, 6 sabit slalom/koridor engelli ve 500 Hz (`0.002 s`) fizik adımlı düz zemin dünyası (`ogre2` render motoru, Physics/UserCommands/SceneBroadcaster/Sensors/Imu/Contact eklentileri; bkz. D-011)
+- `worlds/corridor_slalom.sdf` — İkincil `corridor_slalom` adlı 20.0×5.0 m kapalı koridor (`x ∈ [-1.5, +18.5]`, `y ∈ [-2.5, +2.5]`), 11 kademeli slalom engeli, `(17.4, 0.0)` çarpışmasız yeşil bitiş hedef pedi/hattı ve 500 Hz (`0.002 s`) fizik adımlı uzun slalom parkuru (`docs/INTERFACES.md` §6)
 - `config/bridge.yaml` — `/clock` ve tüm Faz 1 sensör topic'lerinin GZ→ROS köprü tanımı (ağır RGB-D kanalları `lazy: true` ile yalnızca abone varken köprülenir; bkz. D-011)
 - `launch/gazebo.launch.py` — `GZ_SIM_RESOURCE_PATH` ayarı + `gz sim` + `forklift_bot` spawn + `parameter_bridge`
 
@@ -19,11 +20,18 @@ Bu launch dosyası `/robot_description` topic'inin yayında olmasını bekler (g
 # Terminal 1: robot_state_publisher
 ros2 launch robot_description rsp.launch.py use_ros2_control:=false
 
-# Terminal 2: Gazebo (GUI açık)
+# Terminal 2: Gazebo (varsayılan test_arena, GUI açık)
 ros2 launch robot_gazebo gazebo.launch.py
 
-# Veya headless (GUI kapalı) mod:
+# Headless (GUI kapalı) mod:
 ros2 launch robot_gazebo gazebo.launch.py headless:=true
+
+# Uzun 20 m x 5 m, 11 engelli slalom koridoru (robot_bringup üzerinden önerilir):
+ros2 launch robot_bringup sim.launch.py world:=corridor_slalom.sdf
+
+# Veya doğrudan robot_gazebo ile tam yol vererek:
+ros2 launch robot_gazebo gazebo.launch.py \
+  world:=$(ros2 pkg prefix robot_gazebo)/share/robot_gazebo/worlds/corridor_slalom.sdf
 ```
 
 ## Köprülenen Topic'ler (GZ → ROS)
