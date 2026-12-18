@@ -25,4 +25,4 @@ Ajanlar commit atmaz; coordinator doğrulanmış işi Conventional Commits ile k
 Faz 1'de gövde üstü ön-orta. Faz 3'te taret LiDAR'ın arka sektörünü kapatabilir; o fazda yeniden değerlendirilecek (gerekirse LiDAR ön tampon seviyesine iner ve arka sektör maskelenir).
 
 ## D-008 Ajan modelleri
-coordinator: Claude Opus 5.5 · sim-urdf: Gemini Neon · control-viz: Gemini Helium (High) · qa-bringup: Gemini Helium · visual-inspector: Gemini Neon.
+coordinator: Gemini Neon (High) — Faz 0'ı Claude Opus 5.5 kurdu, kota nedeniyle devredildi (bkz. `docs/PHASE1_PLAN.md`) · sim-urdf: Gemini Neon · control-viz: Gemini Helium (High) · qa-bringup: Gemini Helium · visual-inspector: Gemini Neon.
