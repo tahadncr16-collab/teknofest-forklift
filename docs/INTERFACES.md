@@ -84,5 +84,7 @@ Joint isimleri sabittir: `left_wheel_joint`, `right_wheel_joint`. `ros2_control.
 ```bash
 ros2 launch robot_bringup sim.launch.py            # Gazebo GUI + RViz2
 ros2 launch robot_bringup sim.launch.py headless:=true rviz:=false
-ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -p stamped:=true -r cmd_vel:=/cmd_vel/teleop
+ros2 run robot_control wasd_teleop                 # WASD / ok tuşları (TwistStamped + use_sim_time)
+# Alternatif (standart):
+ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -p stamped:=true -p use_sim_time:=true -r cmd_vel:=/cmd_vel/teleop
 ```

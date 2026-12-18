@@ -9,6 +9,7 @@ Diferansiyel sürüş kontrolcü yapılandırmasını (`ros2_control`), hız kom
 - `config/controllers.yaml`: `controller_manager` (100 Hz), `joint_state_broadcaster` ve `diff_drive_controller` parametreleri.
 - `config/twist_mux.yaml`: `TwistStamped` tabanlı hız giriş öncelikleri (`e_stop` > `teleop` > `docking` > `nav`).
 - `launch/control.launch.py`: Önce `joint_state_broadcaster`, ardından `diff_drive_controller` (`~/odom → /odom` ve `~/cmd_vel → /cmd_vel` remap ile) ve `twist_mux` (`/cmd_vel_out → /cmd_vel`) başlatır.
+- `scripts/wasd_teleop`: WASD ve ok tuşlarıyla `use_sim_time:=true` ve `TwistStamped` uyumlu terminal sürüş aracı (`ros2 run robot_control wasd_teleop`).
 
 > İlgili donanım arayüzü `src/robot_description/urdf/ros2_control.xacro` dosyasındadır (`control-viz-engineer` sahipliğinde).
 
