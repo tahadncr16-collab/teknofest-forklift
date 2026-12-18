@@ -1,8 +1,8 @@
 # AGENTS.md — Proje Anayasası (Tüm ajanlar için bağlayıcı)
 
-Proje: TEKNOFEST otonom lojistik forklift robotu (ileride: forklift + 2 eksenli lazer tareti + yarı-otonom görev katmanı).
+Proje: TEKNOFEST otonom lojistik forklift robotu (klasik/deterministik tam otonom mimari: diff-drive şasi → EKF/SLAM/Nav2 → forklift çatal & görsel hizalama → 2 eksenli lazer tareti → görev katmanı).
 Ortam: Ubuntu 24.04, ROS 2 Jazzy, Gazebo Harmonic (gz-sim 8, `ros_gz_sim`), RViz2.
-Aktif faz: **Faz 1 — Temel otonom şasi prototipi** (bkz. `docs/DECISIONS.md`).
+Aktif faz: **Faz 1b — EKF + SLAM + Nav2** (Faz 1 ✅ tamamlandı; bkz. `docs/DECISIONS.md`).
 
 ## 1. Tek doğru kaynak
 - `docs/INTERFACES.md` → paket isimleri, TF ağacı, joint isimleri, topic/tip/QoS, Gazebo dünya adı, ROS_DOMAIN_ID dağılımı.
@@ -10,13 +10,15 @@ Aktif faz: **Faz 1 — Temel otonom şasi prototipi** (bkz. `docs/DECISIONS.md`)
 - Kontrat dışı bir topic, frame, joint veya paket adı **uydurulmaz**. Değişiklik gerekiyorsa kodu yazmadan önce Coordinator'a gerekçesiyle bildirilir; Coordinator kontratı günceller.
 
 ## 2. Sahiplik (kim neye yazabilir)
-| Ajan | Yazabileceği yerler |
-|---|---|
-| coordinator | `AGENTS.md`, `docs/`, `.agents/`, `.gitignore`, git commit/push |
-| sim-urdf-engineer | `src/robot_description/` (**`urdf/ros2_control.xacro` HARİÇ**), `src/robot_gazebo/` |
-| control-viz-engineer | `src/robot_control/`, `src/robot_navigation/`, `src/robot_description/urdf/ros2_control.xacro` |
-| qa-bringup-engineer | `src/robot_bringup/`, `tests/` |
-| visual-inspector | `tools/visual_inspection/`, `artifacts/` (git dışı) |
+| Ajan | Aktif olduğu faz | Yazabileceği yerler |
+|---|---|---|
+| coordinator | Tümü | `AGENTS.md`, `docs/`, `.agents/`, `.gitignore`, `README.md`, git commit/push |
+| sim-urdf-engineer | Faz 1+ | `src/robot_description/` (**`urdf/ros2_control.xacro` HARİÇ**), `src/robot_gazebo/` |
+| control-viz-engineer | Faz 1+ | `src/robot_control/`, `src/robot_navigation/`, `src/robot_description/urdf/ros2_control.xacro` |
+| perception-engineer | Faz 2+ | `src/robot_perception/` (klasik OpenCV, AprilTag/ArUco, RGB-D derinlik/PCL algılama) |
+| mission-engineer | Faz 2+/4 | `src/robot_mission/` (Behavior Tree / durum makinesi, docking + çatal + Nav2 orkestrasyonu) |
+| qa-bringup-engineer | Faz 1+ | `src/robot_bringup/`, `tests/` |
+| visual-inspector | Faz 1+ | `tools/visual_inspection/`, `artifacts/` (git dışı) |
 
 - Başkasının alanındaki bir hatayı **kendin düzeltme**; dosya + satır + hata logu + önerilen düzeltme ile sahibine/Coordinator'a bildir.
 - Ajanlar **git commit / push yapmaz**. Git yalnızca Coordinator'dadır.
@@ -35,6 +37,8 @@ Aktif faz: **Faz 1 — Temel otonom şasi prototipi** (bkz. `docs/DECISIONS.md`)
 - Launch dosyaları Python (`*.launch.py`), parametreler YAML'da; launch içine sabit sayı gömülmez.
 - Paket bağımlılıkları `package.xml`'de eksiksiz; `rosdep install --from-paths src -y --ignore-src` temiz geçmeli.
 - Mesaj tipleri ve topic'ler `docs/INTERFACES.md` ile birebir aynı olmalı (özellikle `TwistStamped`).
+- **Deterministik / AI'sız öncelik (D-009):** Haritalama, konumlandırma, navigasyon, algılama, hizalama ve görev mantığında klasik deterministik yöntemler (`slam_toolbox`, `AMCL`, `robot_localization`, `Nav2`, AprilTag/ArUco, OpenCV/PCL, PID, Behavior Tree) varsayılandır; derin öğrenme ancak klasik yöntemin yetmediği kanıtlanıp Coordinator onaylarsa eklenir.
+- **Yük ve temas fiziği (Faz 2+):** Palet ve çatal etkileşiminde gerçekçi kütle, ağırlık merkezi ve sürtünme (`mu`, `mu2`, temas sertliği) kullanılır; "manyetik/yapıştırma" hilesi yapılmaz.
 
 ## 5. Paralel çalışma izolasyonu
 - Her ajan kendi `ROS_DOMAIN_ID` ve `GZ_PARTITION` değeri ile simülasyon açar (tablo `docs/INTERFACES.md` §7). Başka ajanın simülasyonuna bağlanılmaz.
@@ -47,5 +51,6 @@ Bir görev ancak şunlar sağlanınca bitmiş sayılır (detay: `.agents/skills/
 3. Headless Gazebo'da robot doğuyor; kontrattaki topic'ler beklenen Hz'de akıyor; TF ağacı kopuk değil.
 4. Kod açıklama kuralı (§3) sağlanmış, README güncel.
 5. Görsel denetim (visual-inspector) PASS.
+6. **Faz 1b+ görev seviyesi test (`tests/`):** Navigasyon hedef ulaşımı (Faz 1b), palet hizalama hatası + yüklü devrilme kontrolü (Faz 2), uçtan uca görev akışı (Faz 4) otomatik script ile PASS.
 
 Rapor formatı: **Yapılanlar / Değişen dosyalar / Doğrulama çıktısı (komut + sonuç) / Açık sorunlar.** "Çalışıyor olmalı" denmez; çalıştırılıp kanıt gösterilir.

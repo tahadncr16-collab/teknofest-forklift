@@ -26,3 +26,17 @@ Faz 1'de gövde üstü ön-orta. Faz 3'te taret LiDAR'ın arka sektörünü kapa
 
 ## D-008 Ajan modelleri
 coordinator: Gemini Neon (High) — Faz 0'ı Claude Opus 5.5 kurdu, kota nedeniyle devredildi (bkz. `docs/PHASE1_PLAN.md`) · sim-urdf: Gemini Neon · control-viz: Gemini Helium (High) · qa-bringup: Gemini Helium · visual-inspector: Gemini Neon.
+
+## D-009 (2026-12-18) AI'sız (klasik deterministik) tam otonom mimari
+Tam otonom forklift sistemi varsayılan olarak derin öğrenme (AI) olmadan, klasik ve deterministik robotik algoritmalarla kurulur:
+- Haritalama & Konumlandırma (Faz 1b): `robot_localization` (EKF: teker odom + IMU), `slam_toolbox`, `AMCL`.
+- Navigasyon (Faz 1b): `Nav2` (costmap + global/local planner + recovery).
+- Algılama (Faz 2–3): AprilTag/ArUco 6-DoF poz kestirimi, OpenCV + RGB-D derinlik/PCL geometri ve HSV renk segmentasyonu.
+- Kontrol & Görev (Faz 2–4): `ros2_control` çatal/taret kontrolcüleri, PID görsel hizalama (`/cmd_vel/docking`), `BehaviorTree.CPP` veya `py_trees` durum makinesi.
+Gerekçe: Yarışma ve depo ortamında daha düşük gecikme, öngörülebilir davranış, kolay hata ayıklama ve donanım bağımsızlığı. Derin öğrenme yalnızca klasik yöntemin yetmediği kanıtlanan işaretsiz/değişken nesne sınıflandırması gerekirse Coordinator onayıyla opsiyonel düğüm olarak eklenir.
+
+## D-010 (2026-12-18) Ekip genişletmesi: `perception-engineer` ve `mission-engineer`
+Faz 2 ve sonrası için iki yeni uzman ajan rolü tanımlandı:
+- `perception-engineer` (`src/robot_perception/`, `ROS_DOMAIN_ID=15`, `GZ_PARTITION=perception`) — klasik görsel/derinlik algılama.
+- `mission-engineer` (`src/robot_mission/`, `ROS_DOMAIN_ID=16`, `GZ_PARTITION=mission`) — görsel hizalama, görev ağacı ve sistem orkestrasyonu.
+Gerekçe: Mevcut 4 işçinin kapsamını dağıtmadan tek sorumluluk ve sıfır dosya çakışması kuralını korumak. Faz 1b mevcut 5'li kadroyla (coordinator + 4 işçi) yürütülür; yeni roller Faz 2'de devreye alınır.

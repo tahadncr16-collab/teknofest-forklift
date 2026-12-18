@@ -61,3 +61,13 @@ Sadece kendi başlattığın süreçleri öldürdüğünden emin olmak için mü
 
 ## 6. Kod açıklama kontrolü
 Değişen her dosyada başlık yorumu (amaç / sahip / kontrat), gerekçeli yorumlar ve paket `README.md` var mı? Eksikse FAIL.
+
+## 7. Faz 1b+ görev seviyesi doğrulama (kapsam dahilindeyse)
+- **Faz 1b (EKF + SLAM + Nav2):**
+  - `map → odom → base_footprint` TF zinciri kopuksuz (`diff_drive_controller` `enable_odom_tf: false`, `odom → base_footprint` EKF'ten gelir).
+  - Nav2 `/cmd_vel/nav` üzerinden hedef noktaya (`NavigateToPose`) ulaşır; araya engel konduğunda yeniden planlama veya recovery çalışır; `/e_stop=true` Nav2 komutunu anında keser.
+- **Faz 2 (Forklift + Klasik Algılama + Docking):**
+  - `robot_perception` palet/tag pozunu beklenen hata bandında (konum ≤ 3 cm, açı ≤ 3°) yayınlar.
+  - `/cmd_vel/docking` ile hizalama + çatal kaldırma + 2 m taşıma testinde yük düşmez ve robot devrilmez (`|roll|, |pitch|` küçük).
+- **Faz 4 (Tam Otonom Görev):**
+  - Uçtan uca A→B alma/taşıma/bırakma senaryosu tek komutla (`tests/mission_test.*`) zaman aşımı içinde PASS verir.

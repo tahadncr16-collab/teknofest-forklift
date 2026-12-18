@@ -1,4 +1,4 @@
-# INTERFACES.md — Arayüz Kontratı (v0.1, Faz 1)
+# INTERFACES.md — Arayüz Kontratı (v0.2, Faz 1 ✅ → Faz 1b/2+ hazır)
 
 > Sahibi: coordinator. Ajanlar bu dosyayı **okur**, değiştirmez. Değişiklik talebi → coordinator.
 
@@ -7,9 +7,11 @@
 |---|---|---|---|
 | `robot_description` | ament_cmake | sim-urdf-engineer | Xacro modeli, mesh'ler, `rsp.launch.py` |
 | `robot_gazebo` | ament_cmake | sim-urdf-engineer | Dünyalar, `ros_gz_bridge` YAML, `gazebo.launch.py` (dünya + spawn + bridge) |
-| `robot_control` | ament_cmake | control-viz-engineer | `controllers.yaml`, `twist_mux.yaml`, `control.launch.py` |
-| `robot_navigation` | ament_cmake | control-viz-engineer | Faz 1: RViz2 profili + `rviz.launch.py`. Faz 1b: SLAM/Nav2 |
-| `robot_bringup` | ament_cmake | qa-bringup-engineer | `sim.launch.py` (her şeyi birleştirir), test script'leri |
+| `robot_control` | ament_cmake | control-viz-engineer | `controllers.yaml`, `twist_mux.yaml`, `control.launch.py`, `wasd_teleop` |
+| `robot_navigation` | ament_cmake | control-viz-engineer | Faz 1: RViz2 profili + `rviz.launch.py`. Faz 1b: EKF (`robot_localization`), SLAM (`slam_toolbox`), Nav2 |
+| `robot_perception` | ament_python / cmake | perception-engineer | Faz 2+: Klasik görsel algılama (AprilTag/ArUco, OpenCV, RGB-D/PCL palet ve hedef poz tahmini) |
+| `robot_mission` | ament_python / cmake | mission-engineer | Faz 2+/4: Behavior Tree / durum makinesi, PID görsel hizalama (`/cmd_vel/docking`), çatal & Nav2 orkestrasyonu |
+| `robot_bringup` | ament_cmake | qa-bringup-engineer | `sim.launch.py` (her şeyi birleştirir), test script'leri (`tests/`) |
 
 ## 2. Robot geometrisi (Faz 1 başlangıç değerleri)
 - Kinematik: **diferansiyel sürüş** — 2 tahrik tekeri + ön ve arka sürtünmesiz küresel sarhoş teker (caster).
@@ -78,6 +80,8 @@ Joint isimleri sabittir: `left_wheel_joint`, `right_wheel_joint`. `ros2_control.
 | control-viz-engineer | 12 | control_viz |
 | qa-bringup-engineer | 13 | qa |
 | visual-inspector | 14 | visual |
+| perception-engineer | 15 | perception |
+| mission-engineer | 16 | mission |
 | kullanıcı (manuel) | 0 (varsayılan) | — |
 
 ## 8. Ana çalıştırma komutu (hedef)
