@@ -113,14 +113,17 @@ Sabit joint isimleri: `left_wheel_joint`, `right_wheel_joint`, **`fork_carriage_
   - `sim.launch.py` içinde tüm `nav_mode` değerlerinde varsayılan olarak başlatılır (`nav_mode:=none` dahil).
 - **SLAM (`slam_toolbox`, `robot_navigation/config/slam_toolbox.yaml`):**
   - Online async mod (`async_slam_toolbox_node`), `base_frame: base_footprint`, `odom_frame: odom`, `map_frame: map`, `scan_topic: /scan`.
-  - Kayıtlı harita yolu: `robot_navigation/maps/test_arena.yaml` + `test_arena.pgm`.
+  - Kayıtlı haritalar (`robot_navigation/maps/`):
+    - `test_arena.yaml` + `test_arena.pgm` (varsayılan 8×8 m slalom arenası)
+    - `corridor_slalom.yaml` + `corridor_slalom.pgm` (20×5 m 11 engelli uzun slalom koridoru)
+    - `warehouse_phase2.yaml` + `warehouse_phase2.pgm` (10×8 m Faz 2 depo & palet sahnesi)
 - **Nav2 + AMCL (`robot_navigation/config/nav2_params.yaml`):**
   - `map_server` kayıtlı haritayı yayınlar; `amcl` (`/scan` + TF `odom -> base_footprint`) `map -> odom` TF'ini yayınlar.
   - `controller_server` (`RegulatedPurePursuitController`, D-011/D-012), `bt_navigator`, `velocity_smoother` odometri kaynağı olarak `/odometry/filtered` kullanır; `collision_monitor` `time_before_collision: 0.45 s`, `progress_checker` `movement_time_allowance: 8.0 s`, `goal_checker` `0.03 m / 0.04 rad` (`err_xy ≤ 0.05 m`, `err_yaw ≤ 0.08 rad`, AMCL vs GT `≤ 0.10 m`).
   - `robot_navigation` launch arayüzleri:
     - `ekf.launch.py` (`use_sim_time:=true`)
     - `slam.launch.py` (`use_sim_time:=true`)
-    - `nav.launch.py` (`use_sim_time:=true`, `map:=<test_arena.yaml>`)
+    - `nav.launch.py` (`use_sim_time:=true`, `map:=<test_arena|corridor_slalom|warehouse_phase2>.yaml`)
     - `rviz.launch.py` (`use_sim_time:=true`, `rviz_config:=<sim.rviz|nav.rviz>`)
 
 ## 6. Gazebo

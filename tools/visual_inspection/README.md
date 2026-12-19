@@ -16,6 +16,9 @@ Gazebo Harmonic + ROS 2 Jazzy simülasyonunun fiziksel, sensör, Faz 1b / D-011 
   - `LIFT_AND_BACKOUT` / `TRANSPORT` (palet çatalda havada): yakın yan/izometrik `carry_side.png`, `carry_iso.png` + `rviz_transport.png`
   - `DONE` (yeşil B pedine bırakma ve temiz geri çekilme): `drop_iso.png`, `drop_top.png`
   - `--auto-start` bayrağı verildiğinde `auto_start_mission:=true` ile tam otonom soğuk başlangıç (`/initialpose` veya servis çağrısı yapmadan) izlenir.
+- `capture_phase2_1.py`: Faz 2.1 iki senaryolu görsel denetim yakalayıcı (PGID izolasyonlu):
+  - `--scenario misaligned`: Kaçık palet (`set_pose`, varsayılan `+0.12 m, -15°`) üzerinde `misaligned_initial_iso.png`, `misaligned_realign_iso.png`, `misaligned_onboard.png`, `misaligned_aligned_front.png`, `misaligned_lifted_side.png` + `telemetry_misaligned.json`.
+  - `--scenario loaded`: 5.0 kg test paleti + `fork_carry=0.130 m` override + haritasız sürpriz engel `(2.00, 0.90)` + 1.5 s `/e_stop` senaryosunda `loaded_lift_side.png`, `loaded_transport_obstacle_iso.png`, `loaded_transport_top.png`, `loaded_drop_iso.png` + `telemetry_loaded.json`.
 
 ## Kullanılan / Dinlenen Arayüzler
 | Tür | Ad | Amaç |
@@ -84,6 +87,7 @@ ROS_DOMAIN_ID=14 GZ_PARTITION=visual python3 tools/visual_inspection/capture.py 
 
 ## Çıktılar
 Belirtilen `artifacts/visual/<tarih_saat>/` klasörüne aşağıdaki dosyalar yazılır:
+- **Faz 2.1 (`capture_phase2_1.py`):** `misaligned_initial_iso.png`, `misaligned_realign_iso.png`, `misaligned_onboard.png`, `misaligned_aligned_front.png`, `misaligned_lifted_side.png`, `loaded_lift_side.png`, `loaded_transport_obstacle_iso.png`, `loaded_transport_top.png`, `loaded_drop_iso.png`, `telemetry_misaligned.json`, `telemetry_loaded.json`
 - **Faz 2 (`capture_phase2.py`):** `map_preview.png`, `iso_start.png`, `side_fork.png`, `perception_debug.png`, `dock_iso.png`, `rviz_docking.png`, `carry_side.png`, `carry_iso.png`, `rviz_transport.png`, `drop_iso.png`, `drop_top.png`, `telemetry.json`
 - **Faz 1 / 1b (`capture.py`, `capture_nav.py`):** `map_preview.png`, `iso.png`, `side.png`, `front.png`, `top.png`, `rear.png`, `onboard.png`, `rviz_nav_path.png`, `rviz_nav.png` / `rviz.png`, `iso_after_move.png`, `top_after_move.png`, `telemetry.json`
 - Manuel inceleme sonrası: `REPORT.md`

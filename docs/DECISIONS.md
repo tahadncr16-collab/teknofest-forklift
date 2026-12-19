@@ -25,7 +25,13 @@ Ajanlar commit atmaz; coordinator doğrulanmış işi Conventional Commits ile k
 Faz 1'de gövde üstü ön-orta. Faz 3'te taret LiDAR'ın arka sektörünü kapatabilir; o fazda yeniden değerlendirilecek (gerekirse LiDAR ön tampon seviyesine iner ve arka sektör maskelenir).
 
 ## D-008 Ajan modelleri
-coordinator: Gemini Neon (High) — Faz 0'ı Claude Opus 5.5 kurdu, kota nedeniyle devredildi (bkz. `docs/PHASE1_PLAN.md`) · Tüm aktif işçi ajanlar performans ve mimari kalite için **High** katmanına yükseltildi (2026-12-19): `sim-urdf-engineer`: Gemini Neon (High) · `control-viz-engineer`: Gemini Helium (High) · `qa-bringup-engineer`: Gemini Helium (High) · `visual-inspector`: Gemini Neon (High).
+coordinator: Gemini Neon (High) — Faz 0'ı Claude Opus 5.5 kurdu, kota nedeniyle devredildi (bkz. `docs/PHASE1_PLAN.md`) · Tüm aktif işçi ajanlar performans ve mimari kalite için **High** katmanında çalıştırılır (2026-12-19, Faz 2+ tam 6 işçi kadrosu):
+- `sim-urdf-engineer`: Gemini Neon (High) — URDF/Xacro ve Gazebo dünya/model fiziği
+- `control-viz-engineer`: Gemini Helium (High) — `ros2_control`, `twist_mux`, EKF/SLAM/Nav2/RViz2
+- `perception-engineer`: Gemini Helium (High) — klasik OpenCV/ArUco + RGB-D derinlik algılama (`src/robot_perception/`)
+- `mission-engineer`: Gemini Neon (High) — PID visual docking, çatal ve görev durum makinesi (`src/robot_mission/`)
+- `qa-bringup-engineer`: Gemini Helium (High) — birleşik launch (`robot_bringup`) ve otomatik QA/stres testleri (`tests/`)
+- `visual-inspector`: Gemini Neon (High) — çok açılı Gazebo/RViz2 görsel denetimi (`tools/visual_inspection/`)
 
 ## D-009 (2026-12-18) AI'sız (klasik deterministik) tam otonom mimari
 Tam otonom forklift sistemi varsayılan olarak derin öğrenme (AI) olmadan, klasik ve deterministik robotik algoritmalarla kurulur:

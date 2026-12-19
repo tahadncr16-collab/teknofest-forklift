@@ -54,3 +54,12 @@ Bir görev ancak şunlar sağlanınca bitmiş sayılır (detay: `.agents/skills/
 6. **Faz 1b+ görev seviyesi test (`tests/`):** Navigasyon hedef ulaşımı (Faz 1b), palet hizalama hatası + yüklü devrilme kontrolü (Faz 2), uçtan uca görev akışı (Faz 4) otomatik script ile PASS.
 
 Rapor formatı: **Yapılanlar / Değişen dosyalar / Doğrulama çıktısı (komut + sonuç) / Açık sorunlar.** "Çalışıyor olmalı" denmez; çalıştırılıp kanıt gösterilir.
+
+## 7. Coordinator Operasyon Kuralları
+- **İşçi takibi ve takılma koruması:** Bir işçiyi başlattıktan sonra mutlaka `swarm status` ile durumunu doğrula; uzun süren veya sessiz kalan işçiler için zamanlayıcı (`schedule`) kurup takılmaları zamanında yakala.
+- **Süreç temizliği izolasyonu:** Global `pkill` (`pkill -f "gz sim"` vb.) **KESİNLİKLE YASAKTIR**. Yalnızca `setsid` ile başlatılan kendi süreç grubunun PGID'si (`kill -TERM -- -<PGID>` / `kill -KILL -- -<PGID>`) temizlenir; kullanıcının `ROS_DOMAIN_ID=0` simülasyonu her koşulda korunur.
+- **Git etiket (tag) değişmezliği:** `faz1`, `faz2` ve sonraki faz etiketleri **asla taşınmaz, silinmez veya üzerine yazılmaz**; bakım/ara sürümler yeni etiket alır (örn. `faz2.1`).
+- **Kullanıcı komut sunumu:** Kullanıcıya birden fazla terminalde çalıştırılacak komutlar verilirken her terminal ayrı bir kod bloğunda sunulur.
+- **ROS 2 Jazzy bilinen tuzaklar:**
+  - `rclpy` düğümünde aynı satırda logger severity değiştirmek (örn. `set_level(...)` zincirleme/hatalı kullanım) düğümü çökertir.
+  - Nav2 `bt_navigator` `INACTIVE` durumdayken action client `server_is_ready()` `true` döner; hedef göndermeden önce `/bt_navigator/get_state` servisiyle `ACTIVE [3]` durumu doğrulanmalıdır.

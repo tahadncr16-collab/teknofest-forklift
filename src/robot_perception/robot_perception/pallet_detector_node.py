@@ -12,6 +12,7 @@ from geometry_msgs.msg import PoseStamped, TransformStamped
 import numpy as np
 import rclpy
 from rclpy.duration import Duration
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import CameraInfo, Image
@@ -762,7 +763,8 @@ def main(args=None) -> None:
     node = PalletDetectorNode()
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
+        # Dışarıdan SIGTERM/ros2 launch kapanışı sırasında gereksiz traceback yerine temiz çıkış sağlanır.
         pass
     finally:
         node.destroy_node()

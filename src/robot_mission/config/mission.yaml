@@ -14,7 +14,7 @@ forklift_mission_node:
     # true: auto_start öncesinde Nav2 sunucusu ve /amcl_pose ilk kilidi beklenir (açılış yarışı önlemi).
     require_amcl_for_auto_start: true
 
-    # Kontrol döngüsü frekansı [Hz]: twist_mux 0.5 s zaman aşımının çok altında (0.05 s)
+    # Kontrol döngüsü frekansı [Hz]: twist_mux 0.25 s zaman aşımının çok altında (0.05 s)
     # sürekli taze komut basabilmek ve ince açı düzeltmesinde gecikmeyi azaltmak için 20 Hz.
     control_rate_hz: 20.0
 

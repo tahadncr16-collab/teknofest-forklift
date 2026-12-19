@@ -1,11 +1,13 @@
 <?xml version="1.0"?>
 <!--
   Amaç: Gazebo Harmonic üzerinde diferansiyel sürüş teker eklemlerini
-        gz_ros2_control/GazeboSimSystem üzerinden ros2_control'e bağlamak.
+        (left_wheel_joint, right_wheel_joint) ve prizmatik forklift çatal
+        eklemini (fork_carriage_joint) gz_ros2_control/GazeboSimSystem
+        üzerinden ros2_control'e bağlamak.
         robot_description/urdf/robot.urdf.xacro tarafından xacro:include ile
         çağrılır (kendi başına doğrudan include edilebilir blok).
-  Sahibi: control-viz-engineer (bkz. docs/DECISIONS.md D-004)
-  Bağlı olduğu kontrat: docs/INTERFACES.md §3 (joint isimleri), §5 (kontrol)
+  Sahibi: control-viz-engineer (bkz. docs/DECISIONS.md D-004, D-013)
+  Bağlı olduğu kontrat: docs/INTERFACES.md §2, §3 (joint isimleri), §5 (kontrol)
 -->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
