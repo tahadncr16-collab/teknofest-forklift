@@ -1,0 +1,45 @@
+# Amaç: pallet_detector_node için tüm klasik ArUco ve RGB-D derinlik füzyonu parametreleri.
+# Sahibi: perception-engineer
+# Kontrat: docs/INTERFACES.md §2, §4 (/perception/*); docs/DECISIONS.md D-009, D-013; docs/PHASE2_PLAN.md
+
+pallet_detector_node:
+  ros__parameters:
+    # Simülasyon ortamında /clock ile senkron çalışması için zorunludur (AGENTS.md §4)
+    use_sim_time: true
+
+    # Palet ön yüzündeki ArUco sözlüğü ve fiziksel kenar uzunluğu (kontrat §2: 0.10 m)
+    aruco_dictionary: "DICT_4X4_50"
+    marker_size: 0.10
+
+    # -1: algılanan en yakın palet seçilir; >= 0: yalnızca belirtilen ID kabul edilir
+    target_marker_id: -1
+
+    # Çıktı pozunun (/perception/pallet_pose) yayınlanacağı REP-105 hedef çerçevesi
+    target_frame: "base_footprint"
+
+    # Giriş kamera topic'leri (kontrat §4)
+    camera_image_topic: "/front_camera/image_raw"
+    camera_info_topic: "/front_camera/camera_info"
+    depth_image_topic: "/front_camera/depth/image_raw"
+
+    # RGB-D derinlik füzyonu: monoküler PnP Z-gürültüsünü gidermek için etiket merkezindeki
+    # 32FC1 derinlik ROI medyanı ile ışın boyunca ölçekleme yapılır.
+    # roi_ratio=0.4 kenar arka plan sıçramalarını dışarıda bırakıp yalnızca düz etiketi okur.
+    use_depth_fusion: true
+    depth_roi_ratio: 0.4
+    depth_max_diff: 0.25
+    depth_min_range: 0.15
+    depth_max_range: 6.0
+    depth_max_age_sec: 0.5
+
+    # Etiket düzleminden palet ön yüzüne (+X_palet yönünde) ofset [m].
+    # Etiket palet ön yüzündeyse 0.0; etiket yük kutusu önünde (-0.181 m) ve palet önü
+    # (-0.210 m) ise robota yaklaştırmak için -0.029 verilebilir.
+    marker_to_pallet_front_offset: 0.0
+
+    # RViz2 teşhis görüntüsü (ArUco çerçevesi, 3B eksenler, ID/x/y/yaw HUD)
+    publish_debug_image: true
+
+    # Üstel hareketli ortalama (EMA) yumuşatma katsayısı: (0.0, 1.0].
+    # 0.4 yüksek frekanslı PnP titreşimini bastırırken 30 Hz'de düşük gecikme korur.
+    pose_smoothing_alpha: 0.4

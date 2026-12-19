@@ -2,7 +2,7 @@
 
 Proje: TEKNOFEST otonom lojistik forklift robotu (klasik/deterministik tam otonom mimari: diff-drive şasi → EKF/SLAM/Nav2 → forklift çatal & görsel hizalama → 2 eksenli lazer tareti → görev katmanı).
 Ortam: Ubuntu 24.04, ROS 2 Jazzy, Gazebo Harmonic (gz-sim 8, `ros_gz_sim`), RViz2.
-Aktif faz: **Faz 1b ✅ tamamlandı (EKF + SLAM + Nav2)** → sıradaki faz: **Faz 2 — Forklift çatalı + klasik algılama + PID docking** (bkz. `docs/DECISIONS.md`).
+Aktif faz: **Faz 2 ✅ tamamlandı (Forklift çatalı + ArUco/RGB-D algılama + PID docking)** → sıradaki faz: **Faz 3 — 2 eksenli lazer tareti + HSV/derinlik hedef takibi** (bkz. `docs/DECISIONS.md`).
 
 ## 1. Tek doğru kaynak
 - `docs/INTERFACES.md` → paket isimleri, TF ağacı, joint isimleri, topic/tip/QoS, Gazebo dünya adı, ROS_DOMAIN_ID dağılımı.

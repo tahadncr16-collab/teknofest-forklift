@@ -1,0 +1,276 @@
+<?xml version="1.0" ?>
+<!--
+  Amaç: Faz 2 otonom palet alma-taşıma-bırakma (A->B) görevine yönelik 10x8 m depo sahnesi (warehouse_phase2).
+  Sahibi: sim-urdf-engineer
+  Kontrat: docs/INTERFACES.md §6 (dünya adı: warehouse_phase2; 10x8 m; 2 depo raf bloğu; A alım bölgesi
+           aruco_pallet_0 @ (4.80, 0.00); B bırakma bölgesi @ (0.50, 2.20); 500 Hz fizik; 6 sistem eklentisi);
+           docs/DECISIONS.md D-013; docs/PHASE2_PLAN.md
+-->
+<sdf version="1.9">
+  <world name="warehouse_phase2">
+
+    <!-- Fizik adımı 2 ms (500 Hz, D-011): 100 Hz ros2_control ve IMU'nun 5 katı;
+         çatal-palet temas kararlılığını korurken RTF ~1.0 hedefler -->
+    <physics name="2ms" type="ignored">
+      <max_step_size>0.002</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+
+    <!-- Kontrat §6: Gerekli Gazebo Harmonic sistem eklentileri -->
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+    <plugin filename="gz-sim-contact-system" name="gz::sim::systems::Contact"/>
+
+    <scene>
+      <!-- Dengeli depo ortam ışığı: ArUco etiketinde yüksek siyah-beyaz kontrast sağlar -->
+      <ambient>0.55 0.55 0.55 1.0</ambient>
+      <background>0.75 0.82 0.90 1.0</background>
+      <shadows>true</shadows>
+    </scene>
+
+    <!-- Güneş ışığı: +x yönüne doğru açılı (direction +0.45) konumlandırılır; böylece -x yönüne bakan
+         palet ArUco yüzeyi gölgede kalmadan doğrudan ve eşit biçimde aydınlanır -->
+    <light type="directional" name="sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>0.85 0.85 0.85 1</diffuse>
+      <specular>0.15 0.15 0.15 1</specular>
+      <attenuation>
+        <range>1000</range>
+        <constant>0.9</constant>
+        <linear>0.01</linear>
+        <quadratic>0.001</quadratic>
+      </attenuation>
+      <direction>0.45 -0.15 -0.88</direction>
+    </light>
+
+    <!-- ======================== DÜZ DEPO ZEMİNİ (z = 0) ======================== -->
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>100 100</size>
+            </plane>
+          </geometry>
+          <surface>
+            <friction>
+              <ode>
+                <!-- Standart beton/depo zemini sürtünme katsayısı -->
+                <mu>1.0</mu>
+                <mu2>1.0</mu2>
+              </ode>
+            </friction>
+          </surface>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>100 100</size>
+            </plane>
+          </geometry>
+          <material>
+            <ambient>0.64 0.65 0.66 1</ambient>
+            <diffuse>0.70 0.71 0.72 1</diffuse>
+            <specular>0.08 0.08 0.08 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ======================== 10.0 x 8.0 m DEPO DUVARLARI ======================== -->
+    <!-- Net iç alan: x in [-2.0, +8.0] (10.0 m), y in [-4.0, +4.0] (8.0 m), duvar kalınlığı 0.2 m, yükseklik 1.0 m -->
+    <model name="warehouse_walls">
+      <static>true</static>
+
+      <!-- İleri duvar (+x = +8.1 m) -->
+      <link name="wall_east_pos_x">
+        <pose>8.1 0.0 0.5 0 0 0</pose>
+        <collision name="collision">
+          <geometry><box><size>0.2 8.4 1.0</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>0.2 8.4 1.0</size></box></geometry>
+          <material>
+            <ambient>0.54 0.57 0.61 1</ambient>
+            <diffuse>0.60 0.63 0.67 1</diffuse>
+          </material>
+        </visual>
+      </link>
+
+      <!-- Arka duvar (-x = -2.1 m) -->
+      <link name="wall_west_neg_x">
+        <pose>-2.1 0.0 0.5 0 0 0</pose>
+        <collision name="collision">
+          <geometry><box><size>0.2 8.4 1.0</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>0.2 8.4 1.0</size></box></geometry>
+          <material>
+            <ambient>0.54 0.57 0.61 1</ambient>
+            <diffuse>0.60 0.63 0.67 1</diffuse>
+          </material>
+        </visual>
+      </link>
+
+      <!-- Sol duvar (+y = +4.1 m, x merkez 3.0 m) -->
+      <link name="wall_north_pos_y">
+        <pose>3.0 4.1 0.5 0 0 0</pose>
+        <collision name="collision">
+          <geometry><box><size>10.0 0.2 1.0</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>10.0 0.2 1.0</size></box></geometry>
+          <material>
+            <ambient>0.54 0.57 0.61 1</ambient>
+            <diffuse>0.60 0.63 0.67 1</diffuse>
+          </material>
+        </visual>
+      </link>
+
+      <!-- Sağ duvar (-y = -4.1 m, x merkez 3.0 m) -->
+      <link name="wall_south_neg_y">
+        <pose>3.0 -4.1 0.5 0 0 0</pose>
+        <collision name="collision">
+          <geometry><box><size>10.0 0.2 1.0</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>10.0 0.2 1.0</size></box></geometry>
+          <material>
+            <ambient>0.54 0.57 0.61 1</ambient>
+            <diffuse>0.60 0.63 0.67 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ======================== 2 STATİK DEPO RAF BLOĞU ======================== -->
+    <!-- Kontrat §6: (3.0, +2.3, 0.45) ve (3.0, -2.3, 0.45), boyut 1.6 x 0.6 x 0.9 m.
+         Orta koridor 4.0 m (y in [-2.0, +2.0]), yan koridorlar 1.4 m genişliğindedir;
+         çatallı forklift (0.98 x 0.50 m) için güvenli dönüş ve Nav2 geçiş açıklığı sunar. -->
+    <model name="warehouse_rack_left">
+      <static>true</static>
+      <pose>3.0 2.3 0.45 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><box><size>1.6 0.6 0.9</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>1.6 0.6 0.9</size></box></geometry>
+          <material>
+            <ambient>0.16 0.34 0.58 1</ambient>
+            <diffuse>0.22 0.44 0.72 1</diffuse>
+            <specular>0.10 0.10 0.10 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="warehouse_rack_right">
+      <static>true</static>
+      <pose>3.0 -2.3 0.45 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><box><size>1.6 0.6 0.9</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>1.6 0.6 0.9</size></box></geometry>
+          <material>
+            <ambient>0.16 0.34 0.58 1</ambient>
+            <diffuse>0.22 0.44 0.72 1</diffuse>
+            <specular>0.10 0.10 0.10 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ======================== ALIM BÖLGESİ (A — PICKUP) GÖRSEL PEDİ (ÇARPIŞMASIZ) ======================== -->
+    <!-- Çarpışmasız sarı çerçeveli A pedi: merkez (4.80, 0.00), dış 0.80 x 0.80 m, şerit genişliği 0.06 m.
+         <collision> bilerek eklenmez; palet ve teker temasını etkilemeden A bölgesini net işaretler. -->
+    <model name="pickup_zone_marker">
+      <static>true</static>
+      <pose>4.80 0.00 0.002 0 0 0</pose>
+      <link name="link">
+        <!-- Ön kenar şeridi (-x) -->
+        <visual name="border_front">
+          <pose>-0.37 0.0 0.0 0 0 0</pose>
+          <cast_shadows>false</cast_shadows>
+          <geometry><box><size>0.06 0.80 0.004</size></box></geometry>
+          <material>
+            <ambient>0.85 0.70 0.08 1</ambient>
+            <diffuse>0.96 0.80 0.12 1</diffuse>
+            <specular>0.05 0.05 0.05 1</specular>
+          </material>
+        </visual>
+        <!-- Arka kenar şeridi (+x) -->
+        <visual name="border_back">
+          <pose>0.37 0.0 0.0 0 0 0</pose>
+          <cast_shadows>false</cast_shadows>
+          <geometry><box><size>0.06 0.80 0.004</size></box></geometry>
+          <material>
+            <ambient>0.85 0.70 0.08 1</ambient>
+            <diffuse>0.96 0.80 0.12 1</diffuse>
+            <specular>0.05 0.05 0.05 1</specular>
+          </material>
+        </visual>
+        <!-- Sol kenar şeridi (+y) -->
+        <visual name="border_left">
+          <pose>0.0 0.37 0.0 0 0 0</pose>
+          <cast_shadows>false</cast_shadows>
+          <geometry><box><size>0.68 0.06 0.004</size></box></geometry>
+          <material>
+            <ambient>0.85 0.70 0.08 1</ambient>
+            <diffuse>0.96 0.80 0.12 1</diffuse>
+            <specular>0.05 0.05 0.05 1</specular>
+          </material>
+        </visual>
+        <!-- Sağ kenar şeridi (-y) -->
+        <visual name="border_right">
+          <pose>0.0 -0.37 0.0 0 0 0</pose>
+          <cast_shadows>false</cast_shadows>
+          <geometry><box><size>0.68 0.06 0.004</size></box></geometry>
+          <material>
+            <ambient>0.85 0.70 0.08 1</ambient>
+            <diffuse>0.96 0.80 0.12 1</diffuse>
+            <specular>0.05 0.05 0.05 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Kontrat §6: Dinamik ArUco ID 0 paleti (A bölgesinde, ArUco -x yüzü yaklaşan robota bakar) -->
+    <include>
+      <uri>model://aruco_pallet</uri>
+      <name>aruco_pallet_0</name>
+      <pose>4.80 0.00 0.00 0 0 0</pose>
+    </include>
+
+    <!-- ======================== BIRAKMA BÖLGESİ (B — DROP ZONE) GÖRSEL PEDİ (ÇARPIŞMASIZ) ======================== -->
+    <!-- Kontrat §6: (0.50, 2.20, 0.002), 0.80 x 0.80 x 0.004 m çarpışmasız yeşil hedef pedi.
+         A (4.80, 0.00) -> B (0.50, 2.20) taşıma mesafesi ~4.83 m >= 2.5 m kabul kriterini rahatça aşar. -->
+    <model name="drop_zone_marker">
+      <static>true</static>
+      <pose>0.50 2.20 0.002 0 0 0</pose>
+      <link name="link">
+        <visual name="drop_pad">
+          <cast_shadows>false</cast_shadows>
+          <geometry><box><size>0.80 0.80 0.004</size></box></geometry>
+          <material>
+            <ambient>0.12 0.70 0.26 1</ambient>
+            <diffuse>0.18 0.85 0.34 1</diffuse>
+            <specular>0.05 0.05 0.05 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+  </world>
+</sdf>

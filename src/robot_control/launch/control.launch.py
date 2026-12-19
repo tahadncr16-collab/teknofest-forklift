@@ -1,5 +1,5 @@
-# Amaç: joint_state_broadcaster ve diff_drive_controller spawner'larını
-#       sıralı başlatmak ve twist_mux düğümünü ayağa kaldırmak.
+# Amaç: joint_state_broadcaster, diff_drive_controller ve fork_controller
+#       spawner'larını sıralı başlatmak ve twist_mux düğümünü ayağa kaldırmak.
 # Sahibi: control-viz-engineer
 # Bağlı olduğu kontrat: docs/INTERFACES.md §4, §5
 
@@ -83,10 +83,32 @@ def generate_launch_description():
         parameters=[{'use_sim_time': use_sim_time}],
     )
 
+    # fork_controller: diff_drive_controller sonrasında başlatılarak controller_manager
+    # üzerindeki eşzamanlı aktivasyon yarışları önlenir (Kontrat §5; D-013).
+    fork_controller_spawner = Node(
+        package='controller_manager',
+        executable='spawner',
+        name='fork_controller_spawner',
+        output='screen',
+        arguments=[
+            'fork_controller',
+            '--controller-manager-timeout', controller_manager_timeout,
+            '--param-file', controllers_file,
+        ],
+        parameters=[{'use_sim_time': use_sim_time}],
+    )
+
     start_diff_drive_after_jsb = RegisterEventHandler(
         event_handler=OnProcessExit(
             target_action=joint_state_broadcaster_spawner,
             on_exit=[diff_drive_controller_spawner],
+        )
+    )
+
+    start_fork_after_diff_drive = RegisterEventHandler(
+        event_handler=OnProcessExit(
+            target_action=diff_drive_controller_spawner,
+            on_exit=[fork_controller_spawner],
         )
     )
 
@@ -120,6 +142,7 @@ def generate_launch_description():
         controller_manager_timeout_arg,
         joint_state_broadcaster_spawner,
         start_diff_drive_after_jsb,
+        start_fork_after_diff_drive,
         twist_mux_node,
         e_stop_guard_node,
     ])

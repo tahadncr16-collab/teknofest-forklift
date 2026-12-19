@@ -1,0 +1,246 @@
+<?xml version="1.0"?>
+<!--
+  Amaç: Faz 2 forklift mekanizması — arka karşı ağırlık (counterweight_link), çift yan raylı açık merkezli
+        direk (fork_mast_link) ve prizmatik çatal taşıyıcı/bıçak grubu (fork_carriage_link, fork_carriage_joint).
+  Sahibi: sim-urdf-engineer
+  Kontrat: docs/INTERFACES.md §2, §3; docs/DECISIONS.md D-003, D-013; AGENTS.md §4 (gerçek temas fiziği)
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- ======================== 1. ARKA KARŞI AĞIRLIK (counterweight_link) ======================== -->
+  <!-- Kontrat §2 & D-013: 8.0 kg kütle @ base_link (-0.25, 0, +0.03).
+       Yüklü taşıma ve sert frenlemede öne devrilme momentini dengeler. -->
+  <link name="counterweight_link">
+    <!-- Ana dökme demir karşı ağırlık bloğu (koyu gri) -->
+    <visual>
+      <origin xyz="${counterweight_visual_x_offset} 0.0 0.0" rpy="0.0 0.0 0.0"/>
+      <geometry>
+        <box size="${counterweight_length} ${counterweight_width} ${counterweight_height}"/>
+      </geometry>
+      <material name="counterweight_dark"/>
+    </visual>
+
+    <!-- Arka yüz güvenlik şeridi (sarı): depo/görsel denetimde arka sınırı belirginleştirir -->
+    <visual>
+      <origin xyz="${counterweight_visual_x_offset - counterweight_length / 2.0 - 0.001} 0.0 0.0" rpy="0.0 0.0 0.0"/>
+      <geometry>
+        <box size="0.002 ${counterweight_width * 0.92} ${counterweight_height * 0.35}"/>
+      </geometry>
+      <material name="safety_yellow"/>
+    </visual>
+
+    <collision>
+      <origin xyz="${counterweight_visual_x_offset} 0.0 0.0" rpy="0.0 0.0 0.0"/>
+      <geometry>
+        <box size="${counterweight_length} ${counterweight_width} ${counterweight_height}"/>
+      </geometry>
+    </collision>
+
+    <!-- Atalet merkezi tam kontrat koordinatında: base_link (-0.25, 0, +0.03) -->
+    <xacro:inertial_box
+      mass="${counterweight_mass}"
+      x="${counterweight_length}"
+      y="${counterweight_width}"
+      z="${counterweight_height}">
+      <origin xyz="0.0 0.0 0.0" rpy="0.0 0.0 0.0"/>
+    </xacro:inertial_box>
+  </link>
+
+  <joint name="counterweight_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="counterweight_link"/>
+    <origin xyz="${counterweight_x} ${counterweight_y} ${counterweight_z}" rpy="0.0 0.0 0.0"/>
+  </joint>
+
+  <!-- ======================== 2. ÇİFT YAN RAYLI AÇIK MERKEZLİ DİREK (fork_mast_link) ======================== -->
+  <!-- Kontrat §2 & §3: forklift_mount_link üzerine sabitlenir.
+       Raylar y = +-0.165 m, x_base = +0.325 m, z_world = 0.050..0.275 m.
+       Ortadaki 30.5 cm boşluk front_camera görüşünü, 0.275 m üst sınırı ise lidar_link (0.300 m) düzlemini kapatmaz. -->
+  <link name="fork_mast_link">
+    <!-- Sol dikey mast rayı (y = +0.165 m) -->
+    <visual>
+      <origin xyz="0.0 ${mast_rail_y_offset} ${mast_rail_center_z}" rpy="0.0 0.0 0.0"/>
+      <geometry>
+        <box size="${mast_rail_size_x} ${mast_rail_size_y} ${mast_height}"/>
+      </geometry>
+      <material name="mast_steel"/>
+    </visual>
+    <collision>
+      <origin xyz="0.0 ${mast_rail_y_offset} ${mast_rail_center_z}" rpy="0.0 0.0 0.0"/>
+      <geometry>
+        <box size="${mast_rail_size_x} ${mast_rail_size_y} ${mast_height}"/>
+      </geometry>
+    </collision>
+
+    <!-- Sağ dikey mast rayı (y = -0.165 m) -->
+    <visual>
+      <origin xyz="0.0 ${-mast_rail_y_offset} ${mast_rail_center_z}" rpy="0.0 0.0 0.0"/>
+      <geometry>
+        <box size="${mast_rail_size_x} ${mast_rail_size_y} ${mast_height}"/>
+      </geometry>
+      <material name="mast_steel"/>
+    </visual>
+    <collision>
+      <origin xyz="0.0 ${-mast_rail_y_offset} ${mast_rail_center_z}" rpy="0.0 0.0 0.0"/>
+      <geometry>
+        <box size="${mast_rail_size_x} ${mast_rail_size_y} ${mast_height}"/>
+      </geometry>
+    </collision>
+
+    <!-- Alt ince bağlantı kaydı (z_world = 0.055 m, kamera görüş alanının altında) -->
+    <visual>
+      <origin xyz="0.0 0.0 ${mast_lower_crossbar_z}" rpy="0.0 0.0 0.0"/>
+      <geometry>
+        <box size="${mast_crossbar_size_x} ${mast_crossbar_size_y} ${mast_crossbar_size_z}"/>
+      </geometry>
+      <material name="mast_steel"/>
+    </visual>
+    <collision>
+      <origin xyz="0.0 0.0 ${mast_lower_crossbar_z}" rpy="0.0 0.0 0.0"/>
+      <geometry>
+        <box size="${mast_crossbar_size_x} ${mast_crossbar_size_y} ${mast_crossbar_size_z}"/>
+      </geometry>
+    </collision>
+
+    <!-- Üst ince bağlantı kaydı (z_world = 0.265 m, kamera görüşünün üstünde ve LiDAR 0.300 m altında) -->
+    <visual>
+      <origin xyz="0.0 0.0 ${mast_upper_crossbar_z}" rpy="0.0 0.0 0.0"/>
+      <geometry>
+        <box size="${mast_crossbar_size_x} ${mast_crossbar_size_y} ${mast_crossbar_size_z}"/>
+      </geometry>
+      <material name="safety_yellow"/>
+    </visual>
+    <collision>
+      <origin xyz="0.0 0.0 ${mast_upper_crossbar_z}" rpy="0.0 0.0 0.0"/>
+      <geometry>
+        <box size="${mast_crossbar_size_x} ${mast_crossbar_size_y} ${mast_crossbar_size_z}"/>
+      </geometry>
+    </collision>
+
+    <!-- Şasi-mast bağlantı braketleri (yalnızca görsel; rayların havada asılı görünmesini engeller) -->
+    <visual>
+      <origin xyz="${-(mast_x_offset + mast_rail_size_x / 2.0) / 2.0} ${mast_rail_y_offset} 0.0" rpy="0.0 0.0 0.0"/>
+      <geometry>
+        <box size="${mast_x_offset - mast_rail_size_x / 2.0} ${mast_rail_size_y} 0.025"/>
+      </geometry>
+      <material name="mast_steel"/>
+    </visual>
+    <visual>
+      <origin xyz="${-(mast_x_offset + mast_rail_size_x / 2.0) / 2.0} ${-mast_rail_y_offset} 0.0" rpy="0.0 0.0 0.0"/>
+      <geometry>
+        <box size="${mast_x_offset - mast_rail_size_x / 2.0} ${mast_rail_size_y} 0.025"/>
+      </geometry>
+      <material name="mast_steel"/>
+    </visual>
+    <visual>
+      <origin xyz="${-(mast_x_offset + mast_rail_size_x / 2.0) / 2.0} ${mast_rail_y_offset} 0.110" rpy="0.0 0.0 0.0"/>
+      <geometry>
+        <box size="${mast_x_offset - mast_rail_size_x / 2.0} ${mast_rail_size_y} 0.025"/>
+      </geometry>
+      <material name="mast_steel"/>
+    </visual>
+    <visual>
+      <origin xyz="${-(mast_x_offset + mast_rail_size_x / 2.0) / 2.0} ${-mast_rail_y_offset} 0.110" rpy="0.0 0.0 0.0"/>
+      <geometry>
+        <box size="${mast_x_offset - mast_rail_size_x / 2.0} ${mast_rail_size_y} 0.025"/>
+      </geometry>
+      <material name="mast_steel"/>
+    </visual>
+
+    <!-- Mast grubu için gerçekçi eşdeğer kutu ataleti -->
+    <xacro:inertial_box
+      mass="${mast_mass}"
+      x="${mast_rail_size_x}"
+      y="${mast_crossbar_size_y}"
+      z="${mast_height}">
+      <origin xyz="0.0 0.0 ${mast_rail_center_z}" rpy="0.0 0.0 0.0"/>
+    </xacro:inertial_box>
+  </link>
+
+  <joint name="fork_mast_joint" type="fixed">
+    <parent link="forklift_mount_link"/>
+    <child link="fork_mast_link"/>
+    <origin xyz="${mast_x_offset} 0.0 0.0" rpy="0.0 0.0 0.0"/>
+  </joint>
+
+  <!-- ======================== 3. PRİZMATİK ÇATAL TAŞIYICI VE BIÇAKLAR (fork_carriage_link) ======================== -->
+  <!-- Kontrat §2 & §3: q=0.00 m'de çatal alt yüzeyi z_world = 0.010 m (zemine sürtmez), üst yüzey 0.024 m.
+       İki çatal bıçağı y = +-0.10 m merkezli, 0.34 x 0.05 x 0.014 m (x_base = +0.32..+0.66 m). -->
+  <link name="fork_carriage_link">
+    <!-- Alt taşıyıcı yatay bar (q=0'da z_world = 0.020..0.050 m; ön kamerayı kapatmaz) -->
+    <visual>
+      <origin xyz="${fork_bar_x_center} 0.0 ${fork_bar_z_center}" rpy="0.0 0.0 0.0"/>
+      <geometry>
+        <box size="${fork_bar_size_x} ${fork_bar_size_y} ${fork_bar_size_z}"/>
+      </geometry>
+      <material name="safety_yellow"/>
+    </visual>
+    <collision>
+      <origin xyz="${fork_bar_x_center} 0.0 ${fork_bar_z_center}" rpy="0.0 0.0 0.0"/>
+      <geometry>
+        <box size="${fork_bar_size_x} ${fork_bar_size_y} ${fork_bar_size_z}"/>
+      </geometry>
+    </collision>
+
+    <!-- Sol çatal bıçağı (y = +0.10 m) -->
+    <visual>
+      <origin xyz="${fork_blade_x_center} ${fork_blade_y_offset} ${fork_blade_z_center}" rpy="0.0 0.0 0.0"/>
+      <geometry>
+        <box size="${fork_blade_length} ${fork_blade_width} ${fork_blade_thickness}"/>
+      </geometry>
+      <material name="fork_steel"/>
+    </visual>
+    <collision>
+      <origin xyz="${fork_blade_x_center} ${fork_blade_y_offset} ${fork_blade_z_center}" rpy="0.0 0.0 0.0"/>
+      <geometry>
+        <box size="${fork_blade_length} ${fork_blade_width} ${fork_blade_thickness}"/>
+      </geometry>
+    </collision>
+
+    <!-- Sağ çatal bıçağı (y = -0.10 m) -->
+    <visual>
+      <origin xyz="${fork_blade_x_center} ${-fork_blade_y_offset} ${fork_blade_z_center}" rpy="0.0 0.0 0.0"/>
+      <geometry>
+        <box size="${fork_blade_length} ${fork_blade_width} ${fork_blade_thickness}"/>
+      </geometry>
+      <material name="fork_steel"/>
+    </visual>
+    <collision>
+      <origin xyz="${fork_blade_x_center} ${-fork_blade_y_offset} ${fork_blade_z_center}" rpy="0.0 0.0 0.0"/>
+      <geometry>
+        <box size="${fork_blade_length} ${fork_blade_width} ${fork_blade_thickness}"/>
+      </geometry>
+    </collision>
+
+    <!-- Çatal taşıyıcı + 2 bıçak grubu için gerçekçi kütle (1.5 kg) ve atalet -->
+    <xacro:inertial_box
+      mass="${fork_carriage_mass}"
+      x="${fork_blade_length}"
+      y="${fork_bar_size_y}"
+      z="${fork_bar_size_z + fork_blade_thickness}">
+      <origin xyz="0.115 0.0 0.015" rpy="0.0 0.0 0.0"/>
+    </xacro:inertial_box>
+  </link>
+
+  <!-- Kontrat §2 & §3: Sabit eklem adı fork_carriage_joint (ros2_control.xacro bu ismi kullanır) -->
+  <joint name="fork_carriage_joint" type="prismatic">
+    <parent link="fork_mast_link"/>
+    <child link="fork_carriage_link"/>
+    <origin xyz="0.0 0.0 ${fork_carriage_joint_z}" rpy="0.0 0.0 0.0"/>
+    <axis xyz="0 0 1"/>
+    <limit
+      lower="${fork_carriage_min_z}"
+      upper="${fork_carriage_max_z}"
+      effort="${fork_carriage_effort}"
+      velocity="${fork_carriage_velocity}"/>
+    <dynamics damping="${fork_carriage_damping}" friction="${fork_carriage_friction}"/>
+  </joint>
+
+  <!-- Kontrat §2 & D-013: Çatal yüzeyi gerçekçi yüksek sürtünme (mu=1.2, mu2=1.2);
+       SDFormat çevirisinde <surface><friction><ode><mu>1.2</mu><mu2>1.2</mu2> olarak üretilir. -->
+  <gazebo reference="fork_carriage_link">
+    <mu1>${fork_mu1}</mu1>
+    <mu2>${fork_mu2}</mu2>
+  </gazebo>
+
+</robot>

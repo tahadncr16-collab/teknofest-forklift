@@ -25,6 +25,8 @@
   <exec_depend>robot_gazebo</exec_depend>
   <exec_depend>robot_control</exec_depend>
   <exec_depend>robot_navigation</exec_depend>
+  <exec_depend>robot_perception</exec_depend>
+  <exec_depend>robot_mission</exec_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

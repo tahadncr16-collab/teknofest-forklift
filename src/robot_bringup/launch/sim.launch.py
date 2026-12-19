@@ -1,5 +1,6 @@
-# Amaç: Faz 1b tüm simülasyon alt sistemlerini (RSP, Gazebo, kontrolcüler/twist_mux,
-#       EKF, opsiyonel SLAM/Nav2 ve koşullu RViz2) tek komutla başlatan ana launch dosyası.
+# Amaç: Faz 1b / Faz 2 tüm simülasyon alt sistemlerini (RSP, Gazebo, kontrolcüler/twist_mux,
+#       EKF, opsiyonel SLAM/Nav2, opsiyonel algılama/görev ve koşullu RViz2) tek komutla
+#       başlatan ana launch dosyası.
 # Sahibi: qa-bringup-engineer
 # Kontrat: docs/INTERFACES.md §1, §3, §5, §6, §8; AGENTS.md §4
 
@@ -10,12 +11,18 @@ from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
     IncludeLaunchDescription,
+    LogInfo,
     OpaqueFunction,
 )
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 
 _VALID_NAV_MODES = ('none', 'slam', 'nav')
+_TRUE_VALUES = ('true', '1', 'yes', 'on')
+
+
+def _is_true(value: str) -> bool:
+    return value.strip().lower() in _TRUE_VALUES
 
 
 def _resolve_and_launch_all(context, *args, **kwargs):
@@ -26,10 +33,13 @@ def _resolve_and_launch_all(context, *args, **kwargs):
     pkg_robot_navigation = get_package_share_directory('robot_navigation')
 
     nav_mode = LaunchConfiguration('nav_mode').perform(context).strip().lower()
-    rviz_enabled = LaunchConfiguration('rviz').perform(context).strip().lower()
-    world_arg = LaunchConfiguration('world').perform(context)
+    rviz_enabled = _is_true(LaunchConfiguration('rviz').perform(context))
+    world_arg = LaunchConfiguration('world').perform(context).strip()
     headless = LaunchConfiguration('headless').perform(context)
-    map_arg = LaunchConfiguration('map').perform(context)
+    map_arg = LaunchConfiguration('map').perform(context).strip()
+    enable_perception = _is_true(LaunchConfiguration('enable_perception').perform(context))
+    enable_mission = _is_true(LaunchConfiguration('enable_mission').perform(context))
+    auto_start_mission = LaunchConfiguration('auto_start_mission').perform(context).strip().lower()
 
     # Geçersiz modda başka hiçbir düğüm/Gazebo başlatmadan açık bir hata üret.
     if nav_mode not in _VALID_NAV_MODES:
@@ -44,6 +54,18 @@ def _resolve_and_launch_all(context, *args, **kwargs):
         world_path = world_arg
     else:
         world_path = os.path.join(pkg_robot_gazebo, 'worlds', world_arg)
+
+    # Otomatik harita eşleme: map boşsa dünya gövde adıyla robot_navigation/maps/<stem>.yaml
+    # aranır; yoksa geriye dönük uyum için test_arena.yaml'a düşülür.
+    if map_arg:
+        resolved_map = map_arg
+    else:
+        world_stem = os.path.splitext(os.path.basename(world_arg))[0]
+        candidate_map = os.path.join(pkg_robot_navigation, 'maps', f'{world_stem}.yaml')
+        if os.path.isfile(candidate_map):
+            resolved_map = candidate_map
+        else:
+            resolved_map = os.path.join(pkg_robot_navigation, 'maps', 'test_arena.yaml')
 
     actions = [
         # 1. robot_state_publisher (use_sim_time=true: Gazebo /clock ile senkronizasyon)
@@ -66,7 +88,7 @@ def _resolve_and_launch_all(context, *args, **kwargs):
                 'headless': headless,
             }.items(),
         ),
-        # 3. ros2_control spawner'ları (joint_state_broadcaster -> diff_drive_controller) + twist_mux
+        # 3. ros2_control spawner'ları (joint_state_broadcaster -> diff_drive_controller -> fork_controller) + twist_mux
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
                 os.path.join(pkg_robot_control, 'launch', 'control.launch.py')
@@ -99,6 +121,7 @@ def _resolve_and_launch_all(context, *args, **kwargs):
         )
         rviz_profile = 'nav.rviz'
     elif nav_mode == 'nav':
+        actions.append(LogInfo(msg=f"[robot_bringup] Kullanılan Nav2 haritası: {resolved_map}"))
         actions.append(
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(
@@ -106,7 +129,7 @@ def _resolve_and_launch_all(context, *args, **kwargs):
                 ),
                 launch_arguments={
                     'use_sim_time': 'true',
-                    'map': map_arg,
+                    'map': resolved_map,
                 }.items(),
             )
         )
@@ -116,8 +139,37 @@ def _resolve_and_launch_all(context, *args, **kwargs):
         # map frame bulunmadığından Fixed Frame=odom olan sim.rviz profili kullanılır.
         rviz_profile = 'sim.rviz'
 
+    # 6. Faz 2 opsiyonel algılama katmanı (ArUco + RGB-D derinlik füzyonu)
+    if enable_perception:
+        pkg_robot_perception = get_package_share_directory('robot_perception')
+        actions.append(
+            IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(
+                    os.path.join(pkg_robot_perception, 'launch', 'perception.launch.py')
+                ),
+                launch_arguments={
+                    'use_sim_time': 'true',
+                }.items(),
+            )
+        )
+
+    # 7. Faz 2 opsiyonel görev ve PID visual docking katmanı
+    if enable_mission:
+        pkg_robot_mission = get_package_share_directory('robot_mission')
+        actions.append(
+            IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(
+                    os.path.join(pkg_robot_mission, 'launch', 'mission.launch.py')
+                ),
+                launch_arguments={
+                    'use_sim_time': 'true',
+                    'auto_start': auto_start_mission,
+                }.items(),
+            )
+        )
+
     # Headless otomasyon/CI testlerinde rviz:=false ile devre dışı bırakılır.
-    if rviz_enabled in ('true', '1', 'yes', 'on'):
+    if rviz_enabled:
         rviz_config = os.path.join(pkg_robot_navigation, 'rviz', rviz_profile)
         actions.append(
             IncludeLaunchDescription(
@@ -135,9 +187,6 @@ def _resolve_and_launch_all(context, *args, **kwargs):
 
 
 def generate_launch_description():
-    pkg_robot_navigation = get_package_share_directory('robot_navigation')
-    default_map = os.path.join(pkg_robot_navigation, 'maps', 'test_arena.yaml')
-
     # --- Launch argümanları ---
     declare_headless = DeclareLaunchArgument(
         'headless',
@@ -161,8 +210,26 @@ def generate_launch_description():
     )
     declare_map = DeclareLaunchArgument(
         'map',
-        default_value=default_map,
-        description='nav_mode:=nav durumunda map_server tarafından yüklenecek harita YAML yolu.',
+        default_value='',
+        description=(
+            'nav_mode:=nav için harita YAML yolu. Boş bırakılırsa world gövde adıyla '
+            'robot_navigation/maps/<stem>.yaml aranır; yoksa test_arena.yaml kullanılır.'
+        ),
+    )
+    declare_enable_perception = DeclareLaunchArgument(
+        'enable_perception',
+        default_value='false',
+        description='true ise robot_perception/launch/perception.launch.py başlatılır.',
+    )
+    declare_enable_mission = DeclareLaunchArgument(
+        'enable_mission',
+        default_value='false',
+        description='true ise robot_mission/launch/mission.launch.py başlatılır.',
+    )
+    declare_auto_start_mission = DeclareLaunchArgument(
+        'auto_start_mission',
+        default_value='false',
+        description='enable_mission:=true iken A→B görevini servis beklemeden otomatik başlatır.',
     )
 
     return LaunchDescription([
@@ -171,5 +238,8 @@ def generate_launch_description():
         declare_world,
         declare_nav_mode,
         declare_map,
+        declare_enable_perception,
+        declare_enable_mission,
+        declare_auto_start_mission,
         OpaqueFunction(function=_resolve_and_launch_all),
     ])

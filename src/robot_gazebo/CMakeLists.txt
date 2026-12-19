@@ -7,9 +7,9 @@ project(robot_gazebo)
 
 find_package(ament_cmake REQUIRED)
 
-# Dünya SDF dosyaları, ros_gz_bridge YAML yapılandırması ve launch dosyalarını share dizinine kurar
+# Dünya SDF dosyaları, ros_gz_bridge YAML yapılandırması, launch dosyaları ve yerel Gazebo modellerini (aruco_pallet) share dizinine kurar
 install(
-  DIRECTORY worlds config launch
+  DIRECTORY worlds config launch models
   DESTINATION share/${PROJECT_NAME}
 )
 

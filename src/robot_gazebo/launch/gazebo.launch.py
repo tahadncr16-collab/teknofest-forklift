@@ -39,13 +39,14 @@ def generate_launch_description():
         description='true ise Gazebo GUI olmadan yalnızca sunucu (-s) modunda çalışır.',
     )
 
-    # Gazebo'nun package://robot_description ve model kaynaklarını çözebilmesi için share üst dizinini ekle
+    # Gazebo'nun package://robot_description ve model://aruco_pallet kaynaklarını çözebilmesi için dizinleri ekle
     set_gz_resource_path = AppendEnvironmentVariable(
         name='GZ_SIM_RESOURCE_PATH',
         value=os.pathsep.join([
             os.path.dirname(pkg_robot_description),
             pkg_robot_description,
             pkg_robot_gazebo,
+            os.path.join(pkg_robot_gazebo, 'models'),
         ]),
     )
 

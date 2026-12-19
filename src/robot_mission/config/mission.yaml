@@ -1,0 +1,94 @@
+# Amaç: forklift_mission_node için 5 adımlı A→B görev ve iki aşamalı PID visual docking parametreleri.
+# Sahibi: mission-engineer
+# Kontrat: docs/INTERFACES.md §2, §4 (/cmd_vel/docking, /fork_controller/commands, /perception/*, /mission/*);
+#          docs/DECISIONS.md D-005, D-009, D-013; docs/PHASE2_PLAN.md
+
+forklift_mission_node:
+  ros__parameters:
+    # Simülasyonda /clock ile tam senkron çalışma için zorunludur (AGENTS.md §4).
+    use_sim_time: true
+
+    # false: /mission/start_pick_place Trigger servisiyle başlatılır (varsayılan güvenli davranış).
+    # true: düğüm hazır olduğunda A→B görevini otomatik başlatır.
+    auto_start: false
+
+    # Kontrol döngüsü frekansı [Hz]: twist_mux 0.5 s zaman aşımının çok altında (0.05 s)
+    # sürekli taze komut basabilmek ve ince açı düzeltmesinde gecikmeyi azaltmak için 20 Hz.
+    control_rate_hz: 20.0
+
+    # /mission/state yayın frekansı [Hz] (durum geçişlerinde ayrıca anında yayınlanır).
+    state_publish_rate_hz: 2.0
+
+    # Nav2 hedef çerçevesi ve hız komutu çerçevesi (REP-105).
+    map_frame: "map"
+    robot_frame: "base_footprint"
+
+    # Topic ve eklem adları (docs/INTERFACES.md §3, §4).
+    pallet_pose_topic: "/perception/pallet_pose"
+    pallet_detected_topic: "/perception/pallet_detected"
+    odom_topic: "/odometry/filtered"
+    joint_states_topic: "/joint_states"
+    imu_topic: "/imu/data"
+    dock_cmd_vel_topic: "/cmd_vel/docking"
+    fork_cmd_topic: "/fork_controller/commands"
+    mission_state_topic: "/mission/state"
+    start_service_name: "/mission/start_pick_place"
+    nav_action_name: "/navigate_to_pose"
+    fork_joint_name: "fork_carriage_joint"
+
+    # A→B görev pozları [x, y, yaw] (map çerçevesinde, docs/INTERFACES.md §6).
+    # predock_pose: palet (4.80, 0.00) ön yüzünden (4.59 m) ~1.19 m geride; ArUco kamera kadrajında.
+    predock_pose: [3.40, 0.00, 0.00]
+    # drop_pose: robot bu poza +90° (1.5708 rad) baktığında çatal üzerindeki palet merkezi
+    # (x_base = target_insert_pallet_x + 0.21 = 0.58 m) yeşil B pedi (0.50, 2.20) üstüne (~3 cm) oturur.
+    drop_pose: [0.50, 1.65, 1.5708]
+
+    # Prizmatik çatal yükseklikleri [m] (docs/INTERFACES.md §2).
+    # fork_down=0.005 m -> bıçak üst yüzeyi 0.029 m (< 0.075 m cep tavanı, zemine sürtmez).
+    # fork_carry=0.100 m -> paleti ~5 cm kaldırır, yük üstü ~0.26 m (< 0.30 m LiDAR altı).
+    fork_down: 0.005
+    fork_carry: 0.100
+    fork_tolerance: 0.008
+    # Kaldırma/indirme sonrası salınım ve yük oturması için bekleme süresi [s].
+    fork_settle_sec: 0.5
+
+    # İki aşamalı deterministik PID görsel docking parametreleri (D-009, D-013).
+    # standoff_dist: ön kamera ArUco'yu ~0.46 m mesafeden net ve eksiksiz gördüğü kararlı duruş mesafesi.
+    standoff_dist: 0.78
+    # target_insert_pallet_x: son girişte palet ön yüzünün base_footprint içindeki hedef x konumu [m].
+    # Çatal uçları x_base=0.66 m iken 0.29 m derinlikte paletin ağırlık merkezini (0.58 m) kavrar
+    # ve taşıyıcı barın ön yüzüne (x_base=0.354 m) göre 1.6 cm fiziksel açıklık bırakır.
+    target_insert_pallet_x: 0.37
+    # Güvenli giriş mesafesi sınırları [m]: sensör anomalilerinde aşırı veya yetersiz girişi engeller.
+    min_insert_dist: 0.25
+    max_insert_dist: 0.55
+
+    # Standoff ince hizalama toleransları: cepler ±4.5 cm boşluk sunduğundan yarısı seçildi.
+    align_y_tol: 0.025
+    align_yaw_tol: 0.035
+
+    # Oransal kazançlar: diferansiyel sürüşte salınım yapmadan kararlı hizalama ve düz gidiş sağlar.
+    kp_y: 1.6
+    kp_yaw: 1.4
+    kp_heading_hold: 1.5
+
+    # Docking hız sınırları [m/s, rad/s]: yüklü dengeli ve kamera gecikmesine dayanıklı düşük hızlar.
+    approach_vel_x: 0.12
+    insert_vel_x: 0.10
+    backout_vel_x: 0.15
+    max_dock_omega: 0.40
+    max_hold_omega: 0.25
+
+    # Geri çıkış / geri çekilme ve yeniden hizalama mesafeleri [m].
+    backout_dist: 0.65
+    retract_dist: 0.65
+    realign_backup_dist: 0.35
+
+    # Güvenlik ve zaman aşımı sınırları [s, rad].
+    perception_timeout_sec: 1.5
+    max_realign_attempts: 2
+    fork_timeout_sec: 8.0
+    nav_timeout_sec: 90.0
+    drive_timeout_sec: 15.0
+    # Roll veya pitch bu eşiği (~20°) aşarsa devrilme riski nedeniyle acil duruş ve FAILED tetiklenir.
+    max_tilt_rad: 0.35

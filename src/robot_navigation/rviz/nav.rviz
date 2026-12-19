@@ -1,9 +1,10 @@
-# Amaç: Faz 1b SLAM ve Nav2+AMCL için RViz2 görselleştirme profili.
+# Amaç: Faz 1b/2 SLAM, Nav2+AMCL ve palet algılama için RViz2 görselleştirme profili.
 #       Fixed Frame: map; harita, costmap'ler, global rota + RPP ileri bakış yayı
-#       (/lookahead_collision_arc), AMCL, EKF odometri, LiDAR, TF, RobotModel ve ön kamera.
+#       (/lookahead_collision_arc), AMCL, EKF odometri, LiDAR, TF, RobotModel, ön kamera
+#       ve Faz 2 algılama çıktıları (/perception/debug_image, /perception/pallet_pose).
 #       Navigation 2 paneli (GoalTool sinyali → /navigate_to_pose action) ve SetGoal (/goal_pose) dahil.
 # Sahibi: control-viz-engineer
-# Bağlı olduğu kontrat: docs/INTERFACES.md §3 (TF), §4 (topic'ler), §5; docs/DECISIONS.md D-011
+# Bağlı olduğu kontrat: docs/INTERFACES.md §3 (TF), §4 (topic'ler), §5; docs/DECISIONS.md D-011, D-013
 Panels:
   - Class: rviz_common/Displays
     Help Height: 78
@@ -342,6 +343,41 @@ Visualization Manager:
         Reliability Policy: Reliable
         Value: /front_camera/image_raw
       Value: true
+    # Faz 2: ArUco eksenleri ve mesafe bindirilmiş algılama hata ayıklama görüntüsü.
+    - Class: rviz_default_plugins/Image
+      Enabled: true
+      Max Value: 1
+      Median window: 5
+      Min Value: 0
+      Name: PerceptionDebugImage
+      Normalize Range: true
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /perception/debug_image
+      Value: true
+    # Faz 2: base_footprint çerçevesinde tespit edilen palet ön-merkez pozu.
+    - Alpha: 1
+      Axes Length: 0.25
+      Axes Radius: 0.02
+      Class: rviz_default_plugins/Pose
+      Color: 255; 220; 0
+      Enabled: true
+      Head Length: 0.12
+      Head Radius: 0.05
+      Name: PalletPose
+      Shaft Length: 0.25
+      Shaft Radius: 0.02
+      Shape: Arrow
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /perception/pallet_pose
+      Value: true
   Enabled: true
   Global Options:
     Background Color: 48; 48; 48
@@ -406,6 +442,8 @@ Window Geometry:
     collapsed: false
   FrontCamera:
     collapsed: false
+  PerceptionDebugImage:
+    collapsed: true
   Height: 900
   Navigation 2:
     collapsed: false

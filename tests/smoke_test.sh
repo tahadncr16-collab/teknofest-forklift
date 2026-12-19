@@ -171,11 +171,13 @@ fi
 (cd "${TF_DIR}" && timeout 10 ros2 run tf2_tools view_frames --ros-args -p use_sim_time:=true > "${TF_DIR}/view_frames.log" 2>&1 || true)
 EXPECTED_FRAMES=(
   odom base_footprint base_link
+  counterweight_link
   left_wheel_link right_wheel_link
   front_caster_link rear_caster_link
   lidar_link imu_link
   front_camera_link front_camera_optical_link
-  forklift_mount_link turret_mount_link
+  forklift_mount_link fork_mast_link fork_carriage_link
+  turret_mount_link
 )
 TF_GV="$(find "${TF_DIR}" -name 'frames_*.gv' | head -n 1)"
 if [[ -n "${TF_GV}" ]]; then
@@ -186,7 +188,7 @@ if [[ -n "${TF_GV}" ]]; then
     fi
   done
   if [[ ${#MISSING[@]} -eq 0 ]]; then
-    record_pass "TF ağacında tüm 13 kontrat frame'i mevcut"
+    record_pass "TF ağacında tüm ${#EXPECTED_FRAMES[@]} kontrat frame'i mevcut"
   else
     record_fail "TF ağacında eksik frame'ler: ${MISSING[*]}"
   fi

@@ -14,11 +14,12 @@
   <xacro:include filename="$(find robot_description)/urdf/properties.xacro"/>
   <xacro:include filename="$(find robot_description)/urdf/inertial_macros.xacro"/>
 
-  <!-- Mekanik yapı, sensörler ve gelecek faz montaj noktaları -->
+  <!-- Mekanik yapı, sensörler, montaj noktaları ve Faz 2 forklift mekanizması -->
   <xacro:include filename="$(find robot_description)/urdf/base.xacro"/>
   <xacro:include filename="$(find robot_description)/urdf/wheels.xacro"/>
   <xacro:include filename="$(find robot_description)/urdf/sensors.xacro"/>
   <xacro:include filename="$(find robot_description)/urdf/mounts.xacro"/>
+  <xacro:include filename="$(find robot_description)/urdf/forklift.xacro"/>
 
   <!-- D-004: ros2_control.xacro sahipliği control-viz-engineer'dadır; burada yalnızca include edilir -->
   <xacro:if value="$(arg use_ros2_control)">

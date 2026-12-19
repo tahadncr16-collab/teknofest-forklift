@@ -1,5 +1,5 @@
-# Amaç: controller_manager, joint_state_broadcaster ve diff_drive_controller
-#       parametrelerini tanımlamak (Faz 1 diferansiyel sürüş şasisi).
+# Amaç: controller_manager, joint_state_broadcaster, diff_drive_controller ve
+#       fork_controller parametrelerini tanımlamak (Faz 2 diferansiyel sürüş + çatal).
 # Sahibi: control-viz-engineer
 # Bağlı olduğu kontrat: docs/INTERFACES.md §2, §3, §4, §5
 
@@ -15,6 +15,10 @@ controller_manager:
 
     diff_drive_controller:
       type: diff_drive_controller/DiffDriveController
+
+    # Faz 2 prizmatik çatal taşıyıcı konum kontrolcüsü (Kontrat §5; D-013).
+    fork_controller:
+      type: position_controllers/JointGroupPositionController
 
 diff_drive_controller:
   ros__parameters:
@@ -98,3 +102,11 @@ diff_drive_controller:
         max_deceleration: -5.0
         max_jerk: .NAN
         min_jerk: .NAN
+
+fork_controller:
+  ros__parameters:
+    use_sim_time: true
+    # Kontrat §3 & §5: tek prizmatik çatal eklemi; /fork_controller/commands üzerinden
+    # std_msgs/Float64MultiArray ([z]) ile 0.00..0.18 m aralığında konum komutu alır.
+    joints:
+      - fork_carriage_joint

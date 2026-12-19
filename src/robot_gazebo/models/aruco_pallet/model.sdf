@@ -1,0 +1,206 @@
+<?xml version="1.0"?>
+<!--
+  Amaç: Faz 2 ölçekli dinamik ArUco ID 0 Euro-palet modeli (gerçek sürtünme ve temas fiziği, attach hilesiz).
+  Sahibi: sim-urdf-engineer
+  Kontrat: docs/INTERFACES.md §2, §6; docs/PHASE2_PLAN.md (ArUco merkezi x=-0.211, y=0, z=0.150, -x yönüne bakar);
+           docs/DECISIONS.md D-013; AGENTS.md §4
+-->
+<sdf version="1.9">
+  <model name="aruco_pallet">
+    <!-- Dinamik cisim: çatal teması ve sürtünme ile gerçek fiziksel kaldırma/taşıma (manyetik hile yasak) -->
+    <static>false</static>
+
+    <link name="pallet_link">
+      <!-- Toplam kütle 2.0 kg; alt palet (~0.8 kg @ z=0.045) + yük kutusu (~1.2 kg @ z=0.150) için
+           gerçekçi ağırlık merkezi z=0.100 m ve dikdörtgen prizma atalet tensörü (0.42 x 0.44 x 0.21 m) -->
+      <inertial>
+        <pose>0.0 0.0 0.100 0 0 0</pose>
+        <mass>2.0</mass>
+        <inertia>
+          <ixx>0.03962</ixx>
+          <ixy>0.0</ixy>
+          <ixz>0.0</ixz>
+          <iyy>0.03675</iyy>
+          <iyz>0.0</iyz>
+          <izz>0.06167</izz>
+        </inertia>
+      </inertial>
+
+      <!-- ======================== 3 BOYUNA AYAK (STRINGER, z = 0.000 -> 0.075 m) ======================== -->
+      <!-- İki geniş çatal cebi: y in [+0.03, +0.17] ve [-0.17, -0.03] (14 cm genişlik x 7.5 cm yükseklik, merkez y = +-0.10 m) -->
+
+      <!-- Sol ayak: y = +0.195 m, genişlik 0.05 m (y in [+0.170, +0.220]) -->
+      <collision name="stringer_left_collision">
+        <pose>0.0 0.195 0.0375 0 0 0</pose>
+        <geometry><box><size>0.42 0.05 0.075</size></box></geometry>
+        <surface>
+          <friction>
+            <ode>
+              <!-- Ahşap palet - beton/çelik yüzey sürtünmesi (gerçek temas fiziği) -->
+              <mu>1.0</mu>
+              <mu2>1.0</mu2>
+            </ode>
+          </friction>
+        </surface>
+      </collision>
+      <visual name="stringer_left_visual">
+        <pose>0.0 0.195 0.0375 0 0 0</pose>
+        <geometry><box><size>0.42 0.05 0.075</size></box></geometry>
+        <material>
+          <ambient>0.52 0.36 0.20 1</ambient>
+          <diffuse>0.65 0.46 0.26 1</diffuse>
+          <specular>0.05 0.05 0.05 1</specular>
+        </material>
+      </visual>
+
+      <!-- Orta ayak: y = 0.0 m, genişlik 0.06 m (y in [-0.030, +0.030]) -->
+      <collision name="stringer_center_collision">
+        <pose>0.0 0.0 0.0375 0 0 0</pose>
+        <geometry><box><size>0.42 0.06 0.075</size></box></geometry>
+        <surface>
+          <friction>
+            <ode>
+              <mu>1.0</mu>
+              <mu2>1.0</mu2>
+            </ode>
+          </friction>
+        </surface>
+      </collision>
+      <visual name="stringer_center_visual">
+        <pose>0.0 0.0 0.0375 0 0 0</pose>
+        <geometry><box><size>0.42 0.06 0.075</size></box></geometry>
+        <material>
+          <ambient>0.52 0.36 0.20 1</ambient>
+          <diffuse>0.65 0.46 0.26 1</diffuse>
+          <specular>0.05 0.05 0.05 1</specular>
+        </material>
+      </visual>
+
+      <!-- Sağ ayak: y = -0.195 m, genişlik 0.05 m (y in [-0.220, -0.170]) -->
+      <collision name="stringer_right_collision">
+        <pose>0.0 -0.195 0.0375 0 0 0</pose>
+        <geometry><box><size>0.42 0.05 0.075</size></box></geometry>
+        <surface>
+          <friction>
+            <ode>
+              <mu>1.0</mu>
+              <mu2>1.0</mu2>
+            </ode>
+          </friction>
+        </surface>
+      </collision>
+      <visual name="stringer_right_visual">
+        <pose>0.0 -0.195 0.0375 0 0 0</pose>
+        <geometry><box><size>0.42 0.05 0.075</size></box></geometry>
+        <material>
+          <ambient>0.52 0.36 0.20 1</ambient>
+          <diffuse>0.65 0.46 0.26 1</diffuse>
+          <specular>0.05 0.05 0.05 1</specular>
+        </material>
+      </visual>
+
+      <!-- ======================== ÜST TABLA (z = 0.075 -> 0.090 m) ======================== -->
+      <!-- Çatallar bu tablanın alt yüzüne (z = 0.075 m) mu=1.0..1.2 sürtünme ile temas ederek paleti kaldırır -->
+      <collision name="top_deck_collision">
+        <pose>0.0 0.0 0.0825 0 0 0</pose>
+        <geometry><box><size>0.42 0.44 0.015</size></box></geometry>
+        <surface>
+          <friction>
+            <ode>
+              <mu>1.0</mu>
+              <mu2>1.0</mu2>
+            </ode>
+          </friction>
+        </surface>
+      </collision>
+      <visual name="top_deck_visual">
+        <pose>0.0 0.0 0.0825 0 0 0</pose>
+        <geometry><box><size>0.42 0.44 0.015</size></box></geometry>
+        <material>
+          <ambient>0.58 0.42 0.24 1</ambient>
+          <diffuse>0.72 0.53 0.30 1</diffuse>
+          <specular>0.05 0.05 0.05 1</specular>
+        </material>
+      </visual>
+
+      <!-- ======================== YÜK KUTUSU (z = 0.090 -> 0.210 m) ======================== -->
+      <!-- FORK_CARRY (0.10 m) kaldırıldığında üst yüzey z ~= 0.26 m < 0.30 m (LiDAR düzlemini kapatmaz) -->
+      <collision name="cargo_box_collision">
+        <pose>0.0 0.0 0.150 0 0 0</pose>
+        <geometry><box><size>0.36 0.38 0.12</size></box></geometry>
+        <surface>
+          <friction>
+            <ode>
+              <mu>1.0</mu>
+              <mu2>1.0</mu2>
+            </ode>
+          </friction>
+        </surface>
+      </collision>
+      <visual name="cargo_box_visual">
+        <pose>0.0 0.0 0.150 0 0 0</pose>
+        <geometry><box><size>0.36 0.38 0.12</size></box></geometry>
+        <material>
+          <ambient>0.68 0.54 0.36 1</ambient>
+          <diffuse>0.80 0.65 0.44 1</diffuse>
+          <specular>0.05 0.05 0.05 1</specular>
+        </material>
+      </visual>
+
+      <!-- ======================== ÖN YÜZ ARUCO ID 0 PANELİ (x = -0.211 m, -x YÖNÜNE BAKAR) ======================== -->
+      <!-- docs/PHASE2_PLAN.md sözleşmesi: Palet ön yüzü x_local = -0.21 m ile hizalı 0.12 x 0.12 m beyaz çerçeve paneli.
+           Yük kutusunun ön yüzünden (-0.180 m) palet ön kenarına (-0.210 m) uzanan rijit montaj bloğu sayesinde
+           RGB-D derinlik görüntüsü ile ArUco PnP düzlemi aynı x=-0.21 m derinliğini okur (0 mm sistematik ofset). -->
+      <collision name="aruco_backing_collision">
+        <pose>-0.195 0.0 0.150 0 0 0</pose>
+        <geometry><box><size>0.030 0.12 0.12</size></box></geometry>
+        <surface>
+          <friction>
+            <ode>
+              <mu>1.0</mu>
+              <mu2>1.0</mu2>
+            </ode>
+          </friction>
+        </surface>
+      </collision>
+      <visual name="aruco_backing_visual">
+        <pose>-0.195 0.0 0.150 0 0 0</pose>
+        <geometry><box><size>0.030 0.12 0.12</size></box></geometry>
+        <material>
+          <ambient>0.95 0.95 0.95 1</ambient>
+          <diffuse>0.98 0.98 0.98 1</diffuse>
+          <specular>0.0 0.0 0.0 1</specular>
+        </material>
+      </visual>
+
+      <!-- ArUco ID 0 dokulu düzlem:
+           - aruco_0.png 400x400 px olup içi 336x336 px keskin siyah marker + 32 px beyaz sessiz kenardır.
+           - 0.11905 x 0.11905 m düzlemde siyah marker kenarı tam 0.11905 * (336/400) = 0.10000 m (10.00 cm) olur!
+           - rpy=(pi/2, 0, -pi/2): düzlem +Z normali -X'e (robota), +X'i -Y'ye (sağa), +Y'si +Z'ye (yukarı) bakar.
+           - Yüksek roughness (0.95) ve 0 metalness: güneş ışığında parlamayı önler, keskin siyah-beyaz kontrast sağlar. -->
+      <visual name="aruco_marker_visual">
+        <pose>-0.211 0.0 0.150 1.57079632679 0.0 -1.57079632679</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.11905 0.11905</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>0.90 0.90 0.90 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.0 0.0 0.0 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>model://aruco_pallet/materials/textures/aruco_0.png</albedo_map>
+              <roughness>0.95</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+
+    </link>
+  </model>
+</sdf>

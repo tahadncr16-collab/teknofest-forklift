@@ -94,10 +94,85 @@
   <xacro:property name="forklift_mount_x" value="${chassis_length / 2.0}"/>
   <xacro:property name="forklift_mount_y" value="0.0"/>
   <xacro:property name="forklift_mount_z" value="${chassis_bottom_z + 0.02}"/>
+  <!-- Dünya (base_footprint) referansında forklift_mount_link yüksekliği: 0.08 + (-0.01) = 0.070 m -->
+  <xacro:property name="forklift_mount_z_world" value="${base_link_z + forklift_mount_z}"/>
 
   <xacro:property name="turret_mount_x" value="${-chassis_length / 4.0}"/>
   <xacro:property name="turret_mount_y" value="0.0"/>
   <xacro:property name="turret_mount_z" value="${chassis_top_z}"/>
+
+  <!-- ======================== ARKA KARŞI AĞIRLIK (FAZ 2, D-013) ======================== -->
+  <!-- Kontrat §2: base_link'te (-0.25, 0, +0.03), 0.10 x 0.36 x 0.12 m, 8.0 kg.
+       Yüklü (2 kg palet) sert frenlemede öne devrilmeyi engeller; boş halde tahrik tekerlerinde
+       yüksek normal kuvvet (~%86) koruyarak patinajı önler. -->
+  <xacro:property name="counterweight_length" value="0.10"/>
+  <xacro:property name="counterweight_width" value="0.36"/>
+  <xacro:property name="counterweight_height" value="0.12"/>
+  <xacro:property name="counterweight_mass" value="8.0"/>
+  <xacro:property name="counterweight_x" value="-0.25"/>
+  <xacro:property name="counterweight_y" value="0.0"/>
+  <xacro:property name="counterweight_z" value="0.03"/>
+  <!-- Görsel blok şasi arka yüzünden 1.5 cm taşırılır (x_base = -0.315 > -0.32 footprint):
+       z-fighting engellenir ve görsel denetimde karşı ağırlık bloğu net görünür; atalet merkezi (-0.25, 0, +0.03) sabit kalır. -->
+  <xacro:property name="counterweight_visual_x_offset" value="-0.015"/>
+
+  <!-- ======================== FORKLİFT DİREĞİ / MAST (FAZ 2, D-013) ======================== -->
+  <!-- Kontrat §2: Çift yan raylı açık merkezli direk; raylar y = +-0.165 m, x_base = +0.325 m,
+       kesit 0.025 x 0.025 m, z_world = 0.050..0.275 m.
+       Üst sınır (0.275 m) LiDAR düzleminin (0.300 m) 2.5 cm altındadır -> %0 LiDAR örtmesi.
+       İki ray arası 30.5 cm açık pencere -> front_camera (z=0.155 m) için %0 kamera örtmesi. -->
+  <xacro:property name="mast_x_offset" value="0.025"/>
+  <xacro:property name="mast_x_base" value="${forklift_mount_x + mast_x_offset}"/>
+  <xacro:property name="mast_rail_y_offset" value="0.165"/>
+  <xacro:property name="mast_rail_size_x" value="0.025"/>
+  <xacro:property name="mast_rail_size_y" value="0.025"/>
+  <xacro:property name="mast_bottom_z_world" value="0.050"/>
+  <xacro:property name="mast_top_z_world" value="0.275"/>
+  <xacro:property name="mast_height" value="${mast_top_z_world - mast_bottom_z_world}"/>
+  <xacro:property name="mast_rail_center_z" value="${(mast_bottom_z_world + mast_top_z_world) / 2.0 - forklift_mount_z_world}"/>
+  <xacro:property name="mast_crossbar_size_x" value="0.020"/>
+  <xacro:property name="mast_crossbar_size_y" value="${2.0 * mast_rail_y_offset + mast_rail_size_y}"/>
+  <xacro:property name="mast_crossbar_size_z" value="0.010"/>
+  <!-- Alt (z_world=0.055 m) ve üst (z_world=0.265 m) ince bağlantı kayıtları kamera dikey görüş açısının tamamen dışındadır -->
+  <xacro:property name="mast_lower_crossbar_z" value="${0.055 - forklift_mount_z_world}"/>
+  <xacro:property name="mast_upper_crossbar_z" value="${0.265 - forklift_mount_z_world}"/>
+  <xacro:property name="mast_mass" value="1.2"/>
+
+  <!-- ======================== PRİZMATİK ÇATAL TAŞIYICI VE BIÇAKLAR (FAZ 2, D-013) ======================== -->
+  <!-- Kontrat §2: fork_carriage_joint prismatic (z ekseni, 0.00..0.18 m, 150 N, 0.15 m/s).
+       2 çatal bıçağı y = +-0.10 m, uzunluk 0.34 m (x_base = +0.32..+0.66 m), genişlik 0.05 m, kalınlık 0.014 m.
+       q=0.00 m'de alt yüzey z_world = 0.010 m (zemine sürtmez), üst yüzey z_world = 0.024 m. -->
+  <xacro:property name="fork_carriage_min_z" value="0.0"/>
+  <xacro:property name="fork_carriage_max_z" value="0.18"/>
+  <xacro:property name="fork_carriage_effort" value="150.0"/>
+  <xacro:property name="fork_carriage_velocity" value="0.15"/>
+  <!-- Prizmatik eklemde yüksek sönümleme ve sürtünme, yüklü kaldırma/duruş sırasında dikey salınımı bastırır -->
+  <xacro:property name="fork_carriage_damping" value="5.0"/>
+  <xacro:property name="fork_carriage_friction" value="1.0"/>
+  <xacro:property name="fork_carriage_mass" value="1.5"/>
+
+  <xacro:property name="fork_blade_bottom_z_world" value="0.010"/>
+  <xacro:property name="fork_carriage_joint_z" value="${fork_blade_bottom_z_world - forklift_mount_z_world}"/>
+  <xacro:property name="fork_blade_length" value="0.34"/>
+  <xacro:property name="fork_blade_width" value="0.05"/>
+  <xacro:property name="fork_blade_thickness" value="0.014"/>
+  <xacro:property name="fork_blade_y_offset" value="0.10"/>
+  <xacro:property name="fork_blade_x_start_base" value="0.32"/>
+  <xacro:property name="fork_blade_x_center" value="${fork_blade_x_start_base + fork_blade_length / 2.0 - mast_x_base}"/>
+  <xacro:property name="fork_blade_z_center" value="${fork_blade_thickness / 2.0}"/>
+
+  <!-- Alt taşıyıcı yatay bar: q=0'da z_world = 0.020..0.050 m (merkez z_carriage = 0.025 m, yükseklik 0.030 m).
+       Mast raylarının hemen önünde (x_base = 0.338..0.354 m) konumlanarak mast ile temas çakışması oluşturmaz
+       ve 0.306 m serbest bıçak giriş mesafesi bırakır. -->
+  <xacro:property name="fork_bar_size_x" value="0.016"/>
+  <xacro:property name="fork_bar_size_y" value="${mast_crossbar_size_y}"/>
+  <xacro:property name="fork_bar_size_z" value="0.030"/>
+  <xacro:property name="fork_bar_x_center" value="${(mast_rail_size_x / 2.0) + (fork_bar_size_x / 2.0) + 0.0005}"/>
+  <xacro:property name="fork_bar_z_center" value="0.025"/>
+
+  <!-- Gerçek temas fiziği (D-013): çelik/kauçuk kaplı çatal yüzeyi için yüksek sürtünme; palet kaymasını önler -->
+  <xacro:property name="fork_mu1" value="1.2"/>
+  <xacro:property name="fork_mu2" value="1.2"/>
 
   <!-- ======================== GÖRSEL MATERYALLER ======================== -->
   <material name="chassis_orange">
@@ -117,6 +192,18 @@
   </material>
   <material name="sensor_blue">
     <color rgba="0.10 0.35 0.75 1.0"/>
+  </material>
+  <material name="counterweight_dark">
+    <color rgba="0.22 0.24 0.27 1.0"/>
+  </material>
+  <material name="safety_yellow">
+    <color rgba="0.95 0.78 0.08 1.0"/>
+  </material>
+  <material name="mast_steel">
+    <color rgba="0.28 0.30 0.34 1.0"/>
+  </material>
+  <material name="fork_steel">
+    <color rgba="0.18 0.20 0.23 1.0"/>
   </material>
 
 </robot>

@@ -39,6 +39,23 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
     </joint>
+
+    <!--
+      Prizmatik çatal taşıyıcı eklemi (Faz 2, Kontrat §2, §3, §5; D-013):
+        Kurs: 0.00..0.18 m, hız limiti 0.15 m/s, kuvvet limiti 150 N.
+        Başlangıç konumu FORK_DOWN (0.005 m) seçilerek çatalın zemine sürtünmesi
+        önlenir ve simülasyon ilk adımda deterministik yükseklikte başlar.
+    -->
+    <joint name="fork_carriage_joint">
+      <command_interface name="position">
+        <param name="min">0.0</param>
+        <param name="max">0.18</param>
+      </command_interface>
+      <state_interface name="position">
+        <param name="initial_value">0.005</param>
+      </state_interface>
+      <state_interface name="velocity"/>
+    </joint>
   </ros2_control>
 
   <!--
