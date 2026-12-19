@@ -358,7 +358,7 @@ collision_monitor:
     scan:
       type: "scan"
       topic: "/scan"
-      # lidar_link yerden ~0.33 m yukarıda; 0.10-2.0 m bandı tüm arena engellerini kapsar.
+      # lidar_link yerden z_world = 0.300 m yukarıda; 0.10-2.0 m bandı tüm arena engellerini kapsar.
       min_height: 0.10
       max_height: 2.0
       enabled: true

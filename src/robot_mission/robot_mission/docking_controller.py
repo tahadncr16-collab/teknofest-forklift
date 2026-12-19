@@ -102,6 +102,24 @@ def signed_forward_distance(
     return dx * math.cos(start_yaw) + dy * math.sin(start_yaw)
 
 
+def pallet_frame_offsets(
+    pallet_x: float, pallet_y: float, pallet_yaw: float
+) -> Tuple[float, float]:
+    """Palet ön yüzüne dik mesafeyi (d_perp) ve palet merkez ekseninden yanal sapmayı (lat_err) döndürür.
+
+    2B rijit dönüşüm:
+    - d_perp: robotun palet ön düzlemine dik uzaklığı [m] (paletin -X_palet ekseni boyunca).
+    - lat_err: palet merkez çizgisinin palet çerçevesinde robota göre işaretli yanal konumu [m]
+      (+ değer palet ekseninin robotun solunda olduğunu gösterir; robot yöneliminden bağımsızdır).
+    """
+    psi = wrap_angle(pallet_yaw)
+    c = math.cos(psi)
+    s = math.sin(psi)
+    d_perp = pallet_x * c + pallet_y * s
+    lat_err = pallet_y * c - pallet_x * s
+    return d_perp, lat_err
+
+
 @dataclass
 class MissionConfig:
     """config/mission.yaml ile birebir eşleşen görev ve PID parametreleri."""
@@ -201,6 +219,11 @@ class ForkliftMissionStateMachine:
         self._drive_start_y: float = 0.0
         self._hold_yaw: float = 0.0
         self._target_drive_dist: float = 0.0
+        # Odometri tabanlı eksene oturan geri çıkış (REALIGN_BACKUP) hedef pozu ve alt fazı.
+        self._realign_goal_x: float = 0.0
+        self._realign_goal_y: float = 0.0
+        self._realign_goal_yaw: float = 0.0
+        self._realign_turn_phase: bool = False
 
         self._nav_active: bool = False
         self._pending_nav_result: Optional[Tuple[bool, str]] = None
@@ -208,24 +231,62 @@ class ForkliftMissionStateMachine:
         self._pending_cancel_nav: bool = False
         self._pending_state_changed: bool = False
 
-    def compute_approach_cmd(self, pallet_y: float, pallet_yaw: float) -> Tuple[float, float]:
+    def compute_approach_cmd(
+        self,
+        pallet_y: float,
+        pallet_yaw: float,
+        pallet_x: Optional[float] = None,
+    ) -> Tuple[float, float]:
         """Aşama A görsel hizalama hızlarını (vx, wz) hesaplar.
 
         PHASE2_PLAN işaret sözleşmesi:
         - +pallet_y: palet robotun solunda -> CCW (+wz) dönüş gerekir.
         - +pallet_yaw: palet CCW dönük -> paralel olmak için CCW (+wz) dönüş gerekir.
+
+        pallet_x verildiğinde palet merkez eksenine Stanley cross-track yönelimi uygulanır
+        ve front_camera yatay görüş açısı (±34.5° yarım açı içinde güvenli ±0.30 rad pay)
+        korunarak etiketin kadrajdan çıkması engellenir.
         """
         yaw_err = wrap_angle(pallet_yaw)
+        if pallet_x is None:
+            omega = clamp(
+                self.cfg.kp_y * pallet_y + self.cfg.kp_yaw * yaw_err,
+                -self.cfg.max_dock_omega,
+                self.cfg.max_dock_omega,
+            )
+            if abs(yaw_err) > 0.30:
+                # Büyük açı hatasında ilerlemek yanal sapmayı büyütür; önce yerinde hizalan.
+                return 0.0, omega
+            # Yanal sapma büyüdükçe doğrusal hız azaltılarak standoff öncesi hizalanma payı artırılır.
+            speed_scale = clamp(1.0 - 0.5 * (abs(pallet_y) / 0.15), 0.4, 1.0)
+            return self.cfg.approach_vel_x * speed_scale, omega
+
+        d_perp, lat_err = pallet_frame_offsets(pallet_x, pallet_y, yaw_err)
+        # Palet merkez eksenine yumuşak oturma için kalan mesafeye uyarlanan bakış mesafesi [m].
+        lookahead = clamp(d_perp - self.cfg.standoff_dist + 0.35, 0.35, 0.80)
+        desired_heading = wrap_angle(yaw_err + math.atan2(lat_err, lookahead))
+
+        # Kamera FOV koruması: front_camera (x_base = +0.315 m, HFOV = 69°) içinde 10 cm etiketi
+        # ve EMA gecikmesini güvenle tutmak için etiket yönünden en fazla ±0.30 rad sapılır.
+        cam_dx = max(pallet_x - 0.315, 0.15)
+        marker_bearing = math.atan2(pallet_y, cam_dx)
+        fov_margin_rad = 0.30
+        desired_heading = clamp(
+            desired_heading,
+            marker_bearing - fov_margin_rad,
+            marker_bearing + fov_margin_rad,
+        )
+
         omega = clamp(
-            self.cfg.kp_y * pallet_y + self.cfg.kp_yaw * yaw_err,
+            1.4 * self.cfg.kp_yaw * desired_heading,
             -self.cfg.max_dock_omega,
             self.cfg.max_dock_omega,
         )
-        if abs(yaw_err) > 0.30:
-            # Büyük açı hatasında ilerlemek yanal sapmayı büyütür; önce yerinde hizalan.
+        if abs(desired_heading) > 0.30:
+            # Büyük yönelim hatasında ilerlemek yanal sapmayı büyütür; önce yerinde dön.
             return 0.0, omega
-        # Yanal sapma büyüdükçe doğrusal hız azaltılarak standoff öncesi hizalanma payı artırılır.
-        speed_scale = clamp(1.0 - 0.5 * (abs(pallet_y) / 0.15), 0.4, 1.0)
+        # Palet ekseninden yanal sapma büyüdükçe doğrusal hız düşürülerek hizalanma payı artırılır.
+        speed_scale = clamp(1.0 - 0.6 * (abs(lat_err) / 0.20), 0.35, 1.0)
         return self.cfg.approach_vel_x * speed_scale, omega
 
     def compute_fine_align_cmd(self, pallet_yaw: float) -> float:
@@ -315,6 +376,10 @@ class ForkliftMissionStateMachine:
             return False, f'Görev zaten aktif ({self.state.value})'
 
         self._realign_attempts = 0
+        self._realign_goal_x = 0.0
+        self._realign_goal_y = 0.0
+        self._realign_goal_yaw = 0.0
+        self._realign_turn_phase = False
         self._nav_active = False
         self._pending_nav_result = None
         self._pending_cancel_nav = False
@@ -343,6 +408,10 @@ class ForkliftMissionStateMachine:
         self._drive_start_y = 0.0
         self._hold_yaw = 0.0
         self._target_drive_dist = 0.0
+        self._realign_goal_x = 0.0
+        self._realign_goal_y = 0.0
+        self._realign_goal_yaw = 0.0
+        self._realign_turn_phase = False
         self._nav_active = False
         self._pending_nav_result = None
         self._pending_cancel_nav = False
@@ -499,6 +568,54 @@ class ForkliftMissionStateMachine:
             return self._fail(now_sec, 'NAV_TO_PREDOCK Nav2 zaman aşımı')
         return self._build_output(publish_cmd_vel=False)
 
+    def _start_realign_backup(
+        self,
+        now_sec: float,
+        odom_pose: Tuple[float, float, float],
+        pallet_pose: Tuple[float, float, float],
+        err_desc: str,
+    ) -> MissionOutput:
+        """Palet merkez ekseninde gerideki yeniden yaklaşım noktasına odometri güdümlü geri çıkış başlatır.
+
+        Düz geri çıkmak palete paralel eksendeki yanal hatayı azaltmadığından, anlık taze
+        pallet_pose odometri çerçevesine taşınır ve palet normal ekseninde
+        (standoff_dist + realign_backup_dist) mesafedeki merkez noktası hedef seçilir.
+        """
+        if self._realign_attempts >= self.cfg.max_realign_attempts:
+            return self._fail(
+                now_sec,
+                f'Maksimum yeniden hizalama denemesi aşıldı ({err_desc})',
+            )
+
+        self._realign_attempts += 1
+        self._target_drive_dist = self.cfg.realign_backup_dist
+        self._snapshot_drive_origin(odom_pose)
+
+        rx, ry, rth = odom_pose
+        pallet_x, pallet_y, pallet_yaw = pallet_pose
+        pal_yaw_odom = wrap_angle(rth + pallet_yaw)
+        pal_x_odom = rx + pallet_x * math.cos(rth) - pallet_y * math.sin(rth)
+        pal_y_odom = ry + pallet_x * math.sin(rth) + pallet_y * math.cos(rth)
+
+        d_realign = self.cfg.standoff_dist + self.cfg.realign_backup_dist
+        self._realign_goal_x = pal_x_odom - d_realign * math.cos(pal_yaw_odom)
+        self._realign_goal_y = pal_y_odom - d_realign * math.sin(pal_yaw_odom)
+        self._realign_goal_yaw = pal_yaw_odom
+        self._realign_turn_phase = False
+
+        self._transition(
+            MissionState.ALIGN_AND_DOCK,
+            MissionSubState.REALIGN_BACKUP,
+            now_sec,
+            (
+                f'Yanal sapma yüksek ({err_desc}), eksene oturan geri çıkış denemesi '
+                f'{self._realign_attempts}/{self.cfg.max_realign_attempts}'
+            ),
+        )
+        return self._build_output(
+            publish_cmd_vel=True, linear_x=-self.cfg.backout_vel_x, angular_z=0.0
+        )
+
     def _step_align_and_dock(
         self,
         now_sec: float,
@@ -520,20 +637,32 @@ class ForkliftMissionStateMachine:
             self._last_valid_perception_sec = now_sec
             assert pallet_pose is not None
             pallet_x, pallet_y, pallet_yaw = pallet_pose
+            d_perp, lat_err = pallet_frame_offsets(pallet_x, pallet_y, pallet_yaw)
 
             if self.sub_state == MissionSubState.APPROACH:
-                if pallet_x <= self.cfg.standoff_dist:
+                # Hem pallet_x hem palet ön düzlemine dik d_perp standoff_dist altına inmeden dur:
+                # çatal uçlarının dönüş yarıçapı (0.672 m) palet ön yüzünden >=10 cm uzakta kalır.
+                if min(pallet_x, d_perp) <= self.cfg.standoff_dist:
                     self._transition(
                         MissionState.ALIGN_AND_DOCK,
                         MissionSubState.FINE_ALIGN,
                         now_sec,
-                        f'Standoff mesafesine ulaşıldı (x={pallet_x:.3f} m)',
+                        f'Standoff mesafesine ulaşıldı (x={pallet_x:.3f} m, lat={lat_err:.3f} m)',
                     )
                     return self._build_output(publish_cmd_vel=True, linear_x=0.0, angular_z=0.0)
-                vx, wz = self.compute_approach_cmd(pallet_y, pallet_yaw)
+                vx, wz = self.compute_approach_cmd(pallet_y, pallet_yaw, pallet_x=pallet_x)
                 return self._build_output(publish_cmd_vel=True, linear_x=vx, angular_z=wz)
 
-            # FINE_ALIGN: önce açı hatasını sıfırla ki y ölçümü palete dik eksende doğru olsun.
+            # FINE_ALIGN: palet ekseninden büyük yanal kaçıklıkta (>0.08 m) yerinde yaw=0'a dönmek
+            # hem yanal hatayı azaltmaz hem etiketi kamera kadrajından çıkarabilir; doğrudan geri çık.
+            if abs(lat_err) > 0.08:
+                if odom_pose is None:
+                    return self._fail(now_sec, 'ALIGN_AND_DOCK için /odometry/filtered verisi yok')
+                return self._start_realign_backup(
+                    now_sec, odom_pose, pallet_pose, f'lat={lat_err:.3f} m'
+                )
+
+            # Küçük yanal hatada önce açı hatasını sıfırla ki y ölçümü palete dik eksende doğrulansın.
             if abs(pallet_yaw) > self.cfg.align_yaw_tol:
                 wz = self.compute_fine_align_cmd(pallet_yaw)
                 return self._build_output(publish_cmd_vel=True, linear_x=0.0, angular_z=wz)
@@ -557,26 +686,8 @@ class ForkliftMissionStateMachine:
                     publish_cmd_vel=True, linear_x=self.cfg.insert_vel_x, angular_z=0.0
                 )
 
-            if self._realign_attempts < self.cfg.max_realign_attempts:
-                self._realign_attempts += 1
-                self._target_drive_dist = self.cfg.realign_backup_dist
-                self._snapshot_drive_origin(odom_pose)
-                self._transition(
-                    MissionState.ALIGN_AND_DOCK,
-                    MissionSubState.REALIGN_BACKUP,
-                    now_sec,
-                    (
-                        f'Yanal sapma yüksek (y={pallet_y:.3f} m), geri çıkış denemesi '
-                        f'{self._realign_attempts}/{self.cfg.max_realign_attempts}'
-                    ),
-                )
-                return self._build_output(
-                    publish_cmd_vel=True, linear_x=-self.cfg.backout_vel_x, angular_z=0.0
-                )
-
-            return self._fail(
-                now_sec,
-                f'Maksimum yeniden hizalama denemesi aşıldı (y={pallet_y:.3f} m)',
+            return self._start_realign_backup(
+                now_sec, odom_pose, pallet_pose, f'y={pallet_y:.3f} m'
             )
 
         if self.sub_state == MissionSubState.REALIGN_BACKUP:
@@ -584,23 +695,52 @@ class ForkliftMissionStateMachine:
                 return self._fail(now_sec, 'REALIGN_BACKUP için odometri verisi yok')
             if (now_sec - self._sub_enter_sec) > self.cfg.drive_timeout_sec:
                 return self._fail(now_sec, 'REALIGN_BACKUP zaman aşımı')
-            progress = -signed_forward_distance(
-                self._drive_start_x, self._drive_start_y, self._hold_yaw,
-                odom_pose[0], odom_pose[1],
-            )
-            if progress >= self._target_drive_dist:
+
+            if not self._realign_turn_phase:
+                gx = self._realign_goal_x - odom_pose[0]
+                gy = self._realign_goal_y - odom_pose[1]
+                dist_to_goal = math.hypot(gx, gy)
+                # Palet -X_palet yönünde hedef düzleme ulaşılınca (veya <=3 cm yaklaşınca) dönüş fazına geç.
+                past_goal = (
+                    gx * math.cos(self._realign_goal_yaw)
+                    + gy * math.sin(self._realign_goal_yaw)
+                )
+                if dist_to_goal <= 0.03 or past_goal >= 0.0:
+                    self._realign_turn_phase = True
+                else:
+                    # Robotun arkasını hedef noktaya çevirerek paletten uzaklaşan yayla merkeze otur.
+                    rev_heading = wrap_angle(math.atan2(gy, gx) + math.pi)
+                    heading_err = wrap_angle(rev_heading - odom_pose[2])
+                    wz = clamp(
+                        self.cfg.kp_heading_hold * heading_err,
+                        -self.cfg.max_dock_omega,
+                        self.cfg.max_dock_omega,
+                    )
+                    if abs(heading_err) > 0.35:
+                        vx = 0.0
+                    else:
+                        rev_scale = clamp(1.0 - 0.5 * (abs(heading_err) / 0.35), 0.4, 1.0)
+                        vx = -self.cfg.backout_vel_x * rev_scale
+                    return self._build_output(publish_cmd_vel=True, linear_x=vx, angular_z=wz)
+
+            # Dönüş fazı: gerideki palet merkez noktasında palet normaline paralel hale gel.
+            yaw_err = wrap_angle(self._realign_goal_yaw - odom_pose[2])
+            if abs(yaw_err) <= self.cfg.align_yaw_tol:
                 self._last_valid_perception_sec = now_sec
                 self._transition(
                     MissionState.ALIGN_AND_DOCK,
                     MissionSubState.APPROACH,
                     now_sec,
-                    'Yeniden hizalama geri çıkışı tamamlandı',
+                    'Eksene oturan yeniden hizalama geri çıkışı tamamlandı',
                 )
                 return self._build_output(publish_cmd_vel=True, linear_x=0.0, angular_z=0.0)
-            wz = self.compute_heading_hold_omega(self._hold_yaw, odom_pose[2])
-            return self._build_output(
-                publish_cmd_vel=True, linear_x=-self.cfg.backout_vel_x, angular_z=wz
+
+            wz = clamp(
+                self.cfg.kp_yaw * yaw_err,
+                -self.cfg.max_dock_omega,
+                self.cfg.max_dock_omega,
             )
+            return self._build_output(publish_cmd_vel=True, linear_x=0.0, angular_z=wz)
 
         # BLIND_INSERT: kamera palete çok yaklaştığında etiket kadrajdan çıkabileceği için odometri ile.
         if odom_pose is None:

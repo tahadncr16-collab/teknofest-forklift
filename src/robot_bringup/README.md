@@ -20,7 +20,7 @@ TEKNOFEST otonom forklift robotu (Faz 1b + Faz 2: forklift çatalı, klasik ArUc
    - Geçersiz `nav_mode` değeri veya bulunamayan `world` SDF dosyası verildiğinde hiçbir düğüm başlatmadan anlamlı Türkçe hata üretilir (eksik dünyada mevcut `robot_gazebo/worlds/*.sdf` listesi gösterilir).
 6. Opsiyonel Faz 2 katmanları:
    - `enable_perception:=true`: `robot_perception/launch/perception.launch.py` (`use_sim_time:=true`) başlatılır.
-   - `enable_mission:=true`: `robot_mission/launch/mission.launch.py` (`use_sim_time:=true`, `auto_start:=<auto_start_mission>`) başlatılır.
+   - `enable_mission:=true`: `robot_mission/launch/mission.launch.py` (`use_sim_time:=true`, `auto_start:=<auto_start_mission>`, opsiyonel `mission_params_file` doluysa `params_file`) başlatılır.
 
 ## Nasıl çalıştırılır?
 ```bash
@@ -61,6 +61,7 @@ ros2 run robot_control wasd_teleop
 | `enable_perception` | `false` | `true` ise `robot_perception` (`pallet_detector_node`) başlatılır. |
 | `enable_mission` | `false` | `true` ise `robot_mission` (`forklift_mission_node`) başlatılır. |
 | `auto_start_mission` | `false` | `enable_mission:=true` iken A→B görevini servis beklemeden otomatik başlatır. |
+| `mission_params_file` | `''` (varsayılan YAML) | Dolu verilirse `mission.launch.py` düğümüne `params_file` olarak iletilir; boşsa `robot_mission/config/mission.yaml` kullanılır. |
 
 ## Yayınlanan / dinlenen topic'ler
 Bu paket doğrudan yeni bir düğüm başlatmaz; tüm topic'ler (`docs/INTERFACES.md` §4) alt paketler tarafından yayınlanır ve dinlenir:

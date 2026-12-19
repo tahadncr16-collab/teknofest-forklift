@@ -5,7 +5,7 @@ Klasik deterministik (AI'sız, D-009) **5 adımlı A→B palet taşıma durum ma
 ## Ne Yapar?
 1. **`NAV_TO_PREDOCK`**: Çatalı `FORK_DOWN` (`0.005 m`) konumuna indirir ve Nav2 (`/navigate_to_pose`) ile paletin önündeki `predock_pose` (`[3.40, 0.00, 0.00]`) noktasına gider. Bu fazda `/cmd_vel/docking` yayınlanmaz.
 2. **`ALIGN_AND_DOCK`**:
-   - **Aşama A (Görsel PID @ `x > standoff_dist`)**: `/perception/pallet_pose` (`base_footprint`) ile `y → 0` ve `yaw → 0` hizalaması yaparak `standoff_dist` (`0.78 m`) mesafesine yaklaşır; yerinde açı düzeltmesi yapar. `|y| > align_y_tol` ise `0.50 m` geri çıkıp yeniden dener (`max_realign_attempts`).
+   - **Aşama A (Görsel PID @ `min(x, d_perp) > standoff_dist`)**: `/perception/pallet_pose` (`base_footprint`) üzerinden 2B rijit dönüşümle palet merkez eksenine Stanley cross-track yaklaşımı uygular (`front_camera` yatay görüş açısını koruyarak) ve `standoff_dist` (`0.78 m`) mesafesinde durur. Yanal sapma eşik üzerindeyse (`|lat_err| > 0.08 m` veya `|y| > align_y_tol`), odometri çerçevesinde palet merkez eksenine `realign_backup_dist` (`0.50 m`) geride oturan hedefe açılı geri çıkış + yönelim hizalaması yapar (`max_realign_attempts`).
    - **Aşama B (Kör Son Giriş)**: Etiket yakından kadrajdan çıkabileceği için `/odometry/filtered` `heading_hold` ile `clamp(measured_x - target_insert_pallet_x, 0.25, 0.55)` kadar düz girer.
 3. **`LIFT_AND_BACKOUT`**: Çatalı `FORK_CARRY` (`0.100 m`) yüksekliğine kaldırır, `fork_settle_sec` (`0.5 s`) bekler ve `heading_hold` ile `backout_dist` (`0.65 m`) düz geri çıkar.
 4. **`TRANSPORT`**: `/cmd_vel/docking` yayınını kesip Nav2 ile yüklü paleti `drop_pose` (`[0.50, 1.65, 1.5708]`) noktasına taşır.

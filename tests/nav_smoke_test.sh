@@ -138,7 +138,18 @@ fi
 # 3. Kontrolcüler ve 10/10 Nav2 lifecycle durumu
 echo ""
 echo "=== 3. Kontrolcüler ve Nav2 lifecycle düğümleri ==="
-CTRL_OUT="$(timeout 10 ros2 control list_controllers 2>&1 || true)"
+CTRL_OUT=""
+# Nav2 hızlı (~5 sn) aktif olduğunda kontrolcü spawner'ları henüz bitmemiş olabilir; kısa retry.
+for attempt in $(seq 1 8); do
+  CTRL_OUT="$(timeout 10 ros2 control list_controllers 2>&1 || true)"
+  if echo "${CTRL_OUT}" | grep -q "joint_state_broadcaster.*active" && \
+     echo "${CTRL_OUT}" | grep -q "diff_drive_controller.*active"; then
+    break
+  fi
+  if [[ "${attempt}" -lt 8 ]]; then
+    sleep 2
+  fi
+done
 echo "${CTRL_OUT}"
 if echo "${CTRL_OUT}" | grep -q "joint_state_broadcaster.*active" && \
    echo "${CTRL_OUT}" | grep -q "diff_drive_controller.*active"; then
@@ -149,7 +160,17 @@ fi
 
 INACTIVE_NAV=()
 for n in "${NAV2_NODES[@]}"; do
-  STATE="$(timeout 5 ros2 lifecycle get "/${n}" 2>/dev/null || echo "UNKNOWN")"
+  STATE="UNKNOWN"
+  # Soğuk DDS/lifecycle sorgu düşmelerine karşı kısa retry döngüsü (6 deneme × 5 sn)
+  for attempt in $(seq 1 6); do
+    STATE="$(timeout 5 ros2 lifecycle get "/${n}" 2>/dev/null || echo "UNKNOWN")"
+    if echo "${STATE}" | grep -q "active \[3\]"; then
+      break
+    fi
+    if [[ "${attempt}" -lt 6 ]]; then
+      sleep 1
+    fi
+  done
   echo "  /${n}: ${STATE}"
   if ! echo "${STATE}" | grep -q "active \[3\]"; then
     INACTIVE_NAV+=("${n}(${STATE})")

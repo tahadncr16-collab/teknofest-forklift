@@ -13,6 +13,7 @@ from robot_mission.docking_controller import (
     MissionInputs,
     MissionState,
     MissionSubState,
+    pallet_frame_offsets,
     quaternion_to_rpy,
     signed_forward_distance,
     wrap_angle,
@@ -454,3 +455,96 @@ def test_estop_freezes_timers_and_resumes():
     ))
     assert out.state == MissionState.DONE
     assert out.send_stop_pulse
+
+
+def test_pallet_frame_offsets_geometry():
+    # Palet düz (yaw=0), 0.10 m solda -> d_perp=1.0, lat_err=+0.10 (merkez çizgisi solda).
+    d_perp, lat_err = pallet_frame_offsets(1.0, 0.10, 0.0)
+    assert d_perp == pytest.approx(1.0, abs=1e-6)
+    assert lat_err == pytest.approx(0.10, abs=1e-6)
+
+    # Palet merkezde ama +15° CCW dönük -> palet -X normali robotun sağına (lat_err < 0) düşer.
+    yaw_15 = math.radians(15.0)
+    d_perp_r, lat_err_r = pallet_frame_offsets(1.0, 0.0, yaw_15)
+    assert d_perp_r == pytest.approx(math.cos(yaw_15), abs=1e-6)
+    assert lat_err_r == pytest.approx(-math.sin(yaw_15), abs=1e-6)
+
+
+@pytest.mark.parametrize(
+    'dy,yaw_deg',
+    [
+        (+0.12, +15.0),
+        (+0.12, -15.0),
+        (-0.12, +15.0),
+        (-0.12, -15.0),
+    ],
+)
+def test_misaligned_pallet_four_quadrants_kinematic_docking(dy: float, yaw_deg: float):
+    """Faz 2.1 dört kaçık palet kombinasyonunun kamera FOV ve çatal cebi açıklığıyla kapalı çevrim testi."""
+    yaw_p = math.radians(yaw_deg)
+    px, py = 4.80, dy
+    mx = px - 0.211 * math.cos(yaw_p)
+    my = py - 0.211 * math.sin(yaw_p)
+
+    sm = _make_sm()
+    sm.start(0.0)
+    sm.step(0.05, (0.0, 0.0, 0.0), 0.005)
+    sm.notify_nav_succeeded(0.10)
+    sm.step(0.15, (3.40, 0.0, 0.0), 0.005)
+
+    rx, ry, rth = 3.40, 0.0, 0.0
+    dt = 0.05
+    t = 0.20
+    half_fov = 0.602  # front_camera HFOV = 1.204 rad (~69°)
+
+    for _ in range(1500):
+        # 10 cm etiketin her iki kenarı da kamera görüş açısında mı?
+        visible = True
+        for sy in (-0.05, 0.0, 0.05):
+            wx = mx - sy * math.sin(yaw_p)
+            wy = my + sy * math.cos(yaw_p)
+            dx_w, dy_w = wx - rx, wy - ry
+            bx = dx_w * math.cos(rth) + dy_w * math.sin(rth)
+            by = -dx_w * math.sin(rth) + dy_w * math.cos(rth)
+            cx = bx - 0.315
+            if cx <= 0.10 or abs(math.atan2(by, cx)) > half_fov:
+                visible = False
+                break
+
+        dx_c, dy_c = mx - rx, my - ry
+        p_x = dx_c * math.cos(rth) + dy_c * math.sin(rth)
+        p_y = -dx_c * math.sin(rth) + dy_c * math.cos(rth)
+        p_yaw = wrap_angle(yaw_p - rth)
+
+        out = sm.step(
+            t,
+            odom_pose=(rx, ry, rth),
+            fork_pos=0.005,
+            pallet_pose=(p_x, p_y, p_yaw) if visible else None,
+            pallet_detected=visible,
+            pallet_stamp_sec=t if visible else None,
+        )
+
+        # Görsel fazlarda etiket asla kamera görüş açısından çıkmamalı.
+        if out.sub_state in (MissionSubState.APPROACH, MissionSubState.FINE_ALIGN):
+            assert visible, f'Etiket kamera kadrajından çıktı (dy={dy}, yaw={yaw_deg}, t={t:.2f})'
+
+        if out.state == MissionState.LIFT_AND_BACKOUT:
+            break
+        assert out.state != MissionState.FAILED, f'Docking başarısız: {out.reason}'
+
+        if out.publish_cmd_vel:
+            rx += out.linear_x * math.cos(rth) * dt
+            ry += out.linear_x * math.sin(rth) * dt
+            rth = wrap_angle(rth + out.angular_z * dt)
+        t += dt
+
+    assert sm.state == MissionState.LIFT_AND_BACKOUT
+    assert sm._realign_attempts <= sm.cfg.max_realign_attempts
+
+    # Son girişte palet çerçevesindeki yanal ve açısal hata çatal cebi açıklığının içinde olmalı.
+    erx, ery = rx - px, ry - py
+    lat_final = -erx * math.sin(yaw_p) + ery * math.cos(yaw_p)
+    yaw_final = wrap_angle(yaw_p - rth)
+    assert abs(lat_final) < 0.025
+    assert abs(yaw_final) <= sm.cfg.align_yaw_tol + 0.005

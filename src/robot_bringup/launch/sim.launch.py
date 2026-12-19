@@ -40,6 +40,7 @@ def _resolve_and_launch_all(context, *args, **kwargs):
     enable_perception = _is_true(LaunchConfiguration('enable_perception').perform(context))
     enable_mission = _is_true(LaunchConfiguration('enable_mission').perform(context))
     auto_start_mission = LaunchConfiguration('auto_start_mission').perform(context).strip().lower()
+    mission_params_file = LaunchConfiguration('mission_params_file').perform(context).strip()
 
     # Geçersiz modda başka hiçbir düğüm/Gazebo başlatmadan açık bir hata üret.
     if nav_mode not in _VALID_NAV_MODES:
@@ -170,15 +171,19 @@ def _resolve_and_launch_all(context, *args, **kwargs):
     # 7. Faz 2 opsiyonel görev ve PID visual docking katmanı
     if enable_mission:
         pkg_robot_mission = get_package_share_directory('robot_mission')
+        # Varsayılan davranış korunur; yalnızca mission_params_file doluysa params_file ezilir.
+        mission_args = {
+            'use_sim_time': 'true',
+            'auto_start': auto_start_mission,
+        }
+        if mission_params_file:
+            mission_args['params_file'] = mission_params_file
         actions.append(
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(
                     os.path.join(pkg_robot_mission, 'launch', 'mission.launch.py')
                 ),
-                launch_arguments={
-                    'use_sim_time': 'true',
-                    'auto_start': auto_start_mission,
-                }.items(),
+                launch_arguments=mission_args.items(),
             )
         )
 
@@ -245,6 +250,14 @@ def generate_launch_description():
         default_value='false',
         description='enable_mission:=true iken A→B görevini servis beklemeden otomatik başlatır.',
     )
+    declare_mission_params_file = DeclareLaunchArgument(
+        'mission_params_file',
+        default_value='',
+        description=(
+            'Opsiyonel forklift_mission_node YAML parametre dosyası yolu. '
+            'Boş bırakılırsa robot_mission/config/mission.yaml varsayılanı kullanılır.'
+        ),
+    )
 
     return LaunchDescription([
         declare_headless,
@@ -255,5 +268,6 @@ def generate_launch_description():
         declare_enable_perception,
         declare_enable_mission,
         declare_auto_start_mission,
+        declare_mission_params_file,
         OpaqueFunction(function=_resolve_and_launch_all),
     ])
