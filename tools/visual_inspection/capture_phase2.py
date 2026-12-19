@@ -33,7 +33,7 @@ from gz.transport13 import Node as GzNode
 from nav_msgs.msg import Odometry, Path as NavPath
 from rclpy.node import Node
 from rclpy.parameter import Parameter
-from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import Image, Imu, JointState
 from std_msgs.msg import Bool, Int32, String
 from std_srvs.srv import Trigger
@@ -171,6 +171,12 @@ class Phase2VisualCaptureNode(Node):
             history=HistoryPolicy.KEEP_LAST,
             depth=10,
         )
+        amcl_qos = QoSProfile(
+            reliability=ReliabilityPolicy.RELIABLE,
+            durability=DurabilityPolicy.TRANSIENT_LOCAL,
+            history=HistoryPolicy.KEEP_LAST,
+            depth=1,
+        )
 
         # Görüntü tamponları
         self.inspector_img: Optional[Image] = None
@@ -222,7 +228,7 @@ class Phase2VisualCaptureNode(Node):
             Imu, "/imu/data", self._on_imu, sensor_qos
         )
         self.create_subscription(
-            PoseWithCovarianceStamped, "/amcl_pose", self._on_amcl, reliable_qos
+            PoseWithCovarianceStamped, "/amcl_pose", self._on_amcl, amcl_qos
         )
         self.create_subscription(
             Odometry, "/odometry/filtered", self._on_odom, reliable_qos
@@ -435,6 +441,11 @@ def main() -> int:
     )
     parser.add_argument("--skip-rviz", action="store_true", help="RViz2 ekran görüntülerini atla")
     parser.add_argument(
+        "--auto-start",
+        action="store_true",
+        help="sim.launch.py auto_start_mission:=true ile çalışırken /initialpose ve servis çağırmadan otomatik akışı izle",
+    )
+    parser.add_argument(
         "--mission-timeout",
         type=float,
         default=180.0,
@@ -476,52 +487,62 @@ def main() -> int:
     node = Phase2VisualCaptureNode(gt)
 
     try:
-        # Gözlem kamerasını warehouse_phase2 dünyasına ekle
-        spawn_inspector_camera(sdf_path, args.world)
-        node.spin_wait(2.0)
-
-        # GT pozlarının akmaya başlamasını bekle
-        gt_deadline = time.monotonic() + 10.0
+        # Önce robot ve paletin Gazebo GT pozlarının gelmesini bekle (özellikle auto-start erken başlatmada)
+        gt_deadline = time.monotonic() + (35.0 if args.auto_start else 15.0)
         while time.monotonic() < gt_deadline:
             if gt.get(ROBOT_MODEL_NAME) is not None and gt.get(PALLET_MODEL_NAME) is not None:
                 break
             rclpy.spin_once(node, timeout_sec=0.05)
 
+        # Gözlem kamerasını warehouse_phase2 dünyasına ekle
+        spawn_inspector_camera(sdf_path, args.world)
+        node.spin_wait(1.0 if args.auto_start else 2.0)
+
         rx, ry, rz, ryaw = node.get_robot_pose_gt()
         pal0 = gt.get(PALLET_MODEL_NAME)
+        telemetry["auto_start_mode"] = bool(args.auto_start)
         telemetry["start_robot_gt"] = {"x": round(rx, 4), "y": round(ry, 4), "z": round(rz, 4), "yaw": round(ryaw, 4)}
         if pal0 is not None:
             telemetry["start_pallet_gt"] = {"x": round(pal0[0], 4), "y": round(pal0[1], 4), "z": round(pal0[2], 4), "yaw": round(pal0[5], 4)}
-        print(f"[INFO] Başlangıç GT robot: ({rx:.3f}, {ry:.3f}, z={rz:.4f}, yaw={ryaw:.3f})", flush=True)
+        print(f"[INFO] Başlangıç GT robot: ({rx:.3f}, {ry:.3f}, z={rz:.4f}, yaw={ryaw:.3f}, state={node.mission_state})", flush=True)
 
         # 2. Başlangıç statik çekimler:
         #    - iso_start.png: teker, caster, çift raylı mast, çatallar, LiDAR, karşı ağırlık ve depo görünümü
         #    - side_fork.png: yatay yan profil — teker/caster zemin teması, çatal 10 mm yerden açıklık, mast ve karşı ağırlık
         #    Robot x_base in [-0.32, +0.66] olduğundan optik merkez x = +0.17 m seçilir.
+        start_settle = 0.55 if args.auto_start else 1.0
         iso_start_cam = clamp_inside_warehouse(robot_rel_to_world(rx, ry, ryaw, 1.30, 1.25, 0.78))
         iso_start_tgt = robot_rel_to_world(rx, ry, ryaw, 0.14, 0.0, 0.14)
         results["iso_start.png"] = capture_pose(
-            node, args.world, out_dir / "iso_start.png", iso_start_cam, iso_start_tgt, settle_sec=1.0
+            node, args.world, out_dir / "iso_start.png", iso_start_cam, iso_start_tgt, settle_sec=start_settle
         )
 
-        side_fork_cam = clamp_inside_warehouse(robot_rel_to_world(rx, ry, ryaw, 0.17, 1.48, 0.11))
-        side_fork_tgt = robot_rel_to_world(rx, ry, ryaw, 0.17, 0.0, 0.11)
+        rx_s, ry_s, _, ryaw_s = node.get_robot_pose_gt()
+        side_fork_cam = clamp_inside_warehouse(robot_rel_to_world(rx_s, ry_s, ryaw_s, 0.17, 1.48, 0.11))
+        side_fork_tgt = robot_rel_to_world(rx_s, ry_s, ryaw_s, 0.17, 0.0, 0.11)
         results["side_fork.png"] = capture_pose(
-            node, args.world, out_dir / "side_fork.png", side_fork_cam, side_fork_tgt, settle_sec=1.0
+            node, args.world, out_dir / "side_fork.png", side_fork_cam, side_fork_tgt, settle_sec=start_settle
         )
 
-        # 3. /initialpose (0, 0, 0) set et ve AMCL oturmasını bekle
-        amcl_ok = node.set_initial_pose(0.0, 0.0, 0.0, wait_timeout=15.0)
-        telemetry["initial_pose_set"] = amcl_ok
-        node.spin_wait(1.0)
+        if args.auto_start:
+            # auto_start_mission:=true modunda /initialpose veya servis çağrısı yapılmaz;
+            # robotun tamamen otonom başlatma akışı (AMCL + bt_navigator ACTIVE -> NAV_TO_PREDOCK) gözlenir.
+            telemetry["initial_pose_set"] = "auto_amcl"
+            telemetry["start_mission_service"] = {"mode": "auto_start_mission:=true"}
+            print(f"[INFO] auto-start modu etkin; aktif durum={node.mission_state}", flush=True)
+        else:
+            # 3. /initialpose (0, 0, 0) set et ve AMCL oturmasını bekle
+            amcl_ok = node.set_initial_pose(0.0, 0.0, 0.0, wait_timeout=15.0)
+            telemetry["initial_pose_set"] = amcl_ok
+            node.spin_wait(1.0)
 
-        # 4. /mission/start_pick_place servisini çağır
-        node.t0_wall = time.monotonic()
-        srv_ok, srv_msg = node.call_start_mission(timeout_sec=15.0)
-        telemetry["start_mission_service"] = {"success": srv_ok, "message": srv_msg}
-        print(f"[{'OK' if srv_ok else 'HATA'}] /mission/start_pick_place: {srv_ok} ({srv_msg})", flush=True)
-        if not srv_ok:
-            return 1
+            # 4. /mission/start_pick_place servisini çağır
+            node.t0_wall = time.monotonic()
+            srv_ok, srv_msg = node.call_start_mission(timeout_sec=15.0)
+            telemetry["start_mission_service"] = {"success": srv_ok, "message": srv_msg}
+            print(f"[{'OK' if srv_ok else 'HATA'}] /mission/start_pick_place: {srv_ok} ({srv_msg})", flush=True)
+            if not srv_ok:
+                return 1
 
         # Kritik görev anları için tekil yakalama bayrakları
         dock_captured = False
@@ -540,18 +561,18 @@ def main() -> int:
             now = time.monotonic()
             st = node.mission_state
 
-            # --- A) ALIGN_AND_DOCK: /perception/debug_image + rviz_docking.png ---
+            # --- A) ALIGN_AND_DOCK: /perception/debug_image + dock_iso.png + rviz_docking.png ---
             if st == "ALIGN_AND_DOCK":
                 if dock_entered_at is None:
                     dock_entered_at = now
-                # Palet tespiti aktif olduktan ~1.0 sn sonra (RViz2'de /perception/pallet_pose
+                # Palet tespiti aktif olduktan ~0.8 sn sonra (RViz2'de /perception/pallet_pose
                 # okunun ve ArUco eksenlerinin oturması için) yakala
                 ready_for_dock = (
                     node.pallet_detected
                     and node.latest_pallet_pose is not None
-                    and (now - dock_entered_at) >= 1.0
+                    and (now - dock_entered_at) >= 0.8
                 )
-                fallback_dock = (now - dock_entered_at) >= 4.0
+                fallback_dock = (now - dock_entered_at) >= 3.5
                 if not dock_captured and (ready_for_dock or fallback_dock):
                     dbg_msg = node.wait_for_fresh_image("debug_img", timeout_sec=5.0)
                     if dbg_msg is not None:
@@ -567,10 +588,21 @@ def main() -> int:
                         print("[HATA] /perception/debug_image karesi alınamadı.", flush=True)
                         results["perception_debug.png"] = False
 
+                    # Ön-yanaşma / hizalama anında Gazebo dış açı (forklift + çatallar + ArUco palet birlikte)
+                    # Raf bloğu (x=[2.2..3.8], y=[2.0..2.6]) dışında kalacak şekilde ön-sol açı seçilir.
+                    dx, dy, _, dyaw = node.get_robot_pose_gt()
+                    dock_iso_cam = clamp_inside_warehouse(
+                        robot_rel_to_world(dx, dy, dyaw, 0.90, 1.48, 0.72)
+                    )
+                    dock_iso_tgt = robot_rel_to_world(dx, dy, dyaw, 0.62, 0.0, 0.14)
+                    results["dock_iso.png"] = capture_pose(
+                        node, args.world, out_dir / "dock_iso.png", dock_iso_cam, dock_iso_tgt, settle_sec=0.55
+                    )
+
                     if not args.skip_rviz:
                         results["rviz_docking.png"] = capture_rviz_screenshot(
                             out_dir / "rviz_docking.png",
-                            wait_sec=0.4,
+                            wait_sec=0.35,
                             rviz_pid=args.rviz_pid,
                             sim_pgid=args.sim_pgid,
                         )
@@ -730,6 +762,7 @@ def main() -> int:
             "iso_start.png",
             "side_fork.png",
             "perception_debug.png",
+            "dock_iso.png",
             "carry_side.png",
             "carry_iso.png",
             "drop_iso.png",

@@ -11,6 +11,8 @@ forklift_mission_node:
     # false: /mission/start_pick_place Trigger servisiyle başlatılır (varsayılan güvenli davranış).
     # true: düğüm hazır olduğunda A→B görevini otomatik başlatır.
     auto_start: false
+    # true: auto_start öncesinde Nav2 sunucusu ve /amcl_pose ilk kilidi beklenir (açılış yarışı önlemi).
+    require_amcl_for_auto_start: true
 
     # Kontrol döngüsü frekansı [Hz]: twist_mux 0.5 s zaman aşımının çok altında (0.05 s)
     # sürekli taze komut basabilmek ve ince açı düzeltmesinde gecikmeyi azaltmak için 20 Hz.
@@ -27,13 +29,18 @@ forklift_mission_node:
     pallet_pose_topic: "/perception/pallet_pose"
     pallet_detected_topic: "/perception/pallet_detected"
     odom_topic: "/odometry/filtered"
+    amcl_pose_topic: "/amcl_pose"
     joint_states_topic: "/joint_states"
     imu_topic: "/imu/data"
+    e_stop_topic: "/e_stop"
     dock_cmd_vel_topic: "/cmd_vel/docking"
     fork_cmd_topic: "/fork_controller/commands"
     mission_state_topic: "/mission/state"
     start_service_name: "/mission/start_pick_place"
+    cancel_service_name: "/mission/cancel"
     nav_action_name: "/navigate_to_pose"
+    # bt_navigator configure sonrası inactive iken goal reddetmesin diye ACTIVE durumu bu servisten doğrulanır.
+    bt_navigator_state_service: "/bt_navigator/get_state"
     fork_joint_name: "fork_carriage_joint"
 
     # A→B görev pozları [x, y, yaw] (map çerçevesinde, docs/INTERFACES.md §6).
@@ -82,7 +89,8 @@ forklift_mission_node:
     # Geri çıkış / geri çekilme ve yeniden hizalama mesafeleri [m].
     backout_dist: 0.65
     retract_dist: 0.65
-    realign_backup_dist: 0.35
+    # Büyük yanal kaçıklıklarda tek denemede hizalanma payı için 0.50 m.
+    realign_backup_dist: 0.50
 
     # Güvenlik ve zaman aşımı sınırları [s, rad].
     perception_timeout_sec: 1.5
@@ -90,5 +98,5 @@ forklift_mission_node:
     fork_timeout_sec: 8.0
     nav_timeout_sec: 90.0
     drive_timeout_sec: 15.0
-    # Roll veya pitch bu eşiği (~20°) aşarsa devrilme riski nedeniyle acil duruş ve FAILED tetiklenir.
-    max_tilt_rad: 0.35
+    # Roll veya pitch bu eşiği (~8.6°) aşarsa devrilme riski nedeniyle erken acil duruş ve FAILED tetiklenir.
+    max_tilt_rad: 0.15

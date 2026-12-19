@@ -7,7 +7,9 @@
 from typing import Optional, Tuple
 
 from action_msgs.msg import GoalStatus
-from geometry_msgs.msg import PoseStamped, TwistStamped
+from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, TwistStamped
+from lifecycle_msgs.msg import State
+from lifecycle_msgs.srv import GetState
 from nav2_msgs.action import NavigateToPose
 from nav_msgs.msg import Odometry
 import rclpy
@@ -21,6 +23,7 @@ from std_srvs.srv import Trigger
 from robot_mission.docking_controller import (
     ForkliftMissionStateMachine,
     MissionConfig,
+    MissionInputs,
     MissionState,
     MissionSubState,
     quaternion_to_rpy,
@@ -51,6 +54,12 @@ class ForkliftMissionNode(Node):
         self._pallet_stamp_sec: Optional[float] = None
         self._pallet_detected: bool = False
         self._imu_rpy: Optional[Tuple[float, float, float]] = None
+        self._amcl_pose_received: bool = False
+        self._e_stop_active: bool = False
+        # bt_navigator configure sonrası inactive halde action server açtığından ACTIVE doğrulaması tutulur.
+        self._bt_navigator_active: bool = False
+        self._bt_state_future = None
+        self._last_bt_state_query_sec: Optional[float] = None
 
         # Çatal komutunu kontrolcüye tekrarlı (2 Hz) göndermek için son gönderim zamanı.
         self._last_fork_cmd_sec: Optional[float] = None
@@ -77,6 +86,14 @@ class ForkliftMissionNode(Node):
             depth=10,
             reliability=ReliabilityPolicy.BEST_EFFORT,
             durability=DurabilityPolicy.VOLATILE,
+        )
+        # Nav2 AMCL /amcl_pose topic'ini TRANSIENT_LOCAL yayınlar; düğüm AMCL'den
+        # sonra açılsa bile son kilitlenmiş pozu kaçırmamak için aynı QoS kullanılır.
+        amcl_pose_qos = QoSProfile(
+            history=HistoryPolicy.KEEP_LAST,
+            depth=1,
+            reliability=ReliabilityPolicy.RELIABLE,
+            durability=DurabilityPolicy.TRANSIENT_LOCAL,
         )
 
         # Yayıncılar (docs/INTERFACES.md §4).
@@ -106,10 +123,22 @@ class ForkliftMissionNode(Node):
         self.create_subscription(
             Imu, self._imu_topic, self._on_imu, sensor_qos
         )
+        self.create_subscription(
+            PoseWithCovarianceStamped, self._amcl_pose_topic, self._on_amcl_pose, amcl_pose_qos
+        )
+        self.create_subscription(
+            Bool, self._e_stop_topic, self._on_e_stop, reliable_qos
+        )
 
-        # Servis ve Nav2 Action istemcisi.
+        # Servisler ve Nav2 Action istemcisi.
         self._start_srv = self.create_service(
             Trigger, self._start_service_name, self._on_start_service
+        )
+        self._cancel_srv = self.create_service(
+            Trigger, self._cancel_service_name, self._on_cancel_service
+        )
+        self._bt_state_client = self.create_client(
+            GetState, self._bt_navigator_state_service
         )
         self._nav_client = ActionClient(self, NavigateToPose, self._nav_action_name)
 
@@ -124,12 +153,13 @@ class ForkliftMissionNode(Node):
         self._publish_state()
         self.get_logger().info(
             f'forklift_mission_node hazır | durum={self.sm.state.value} '
-            f'auto_start={self._auto_start} predock={self.cfg.predock_pose} '
-            f'drop={self.cfg.drop_pose}'
+            f'auto_start={self._auto_start} require_amcl={self._require_amcl_for_auto_start} '
+            f'predock={self.cfg.predock_pose} drop={self.cfg.drop_pose}'
         )
 
     def _declare_parameters(self) -> None:
         self.declare_parameter('auto_start', False)
+        self.declare_parameter('require_amcl_for_auto_start', True)
         self.declare_parameter('control_rate_hz', 20.0)
         self.declare_parameter('state_publish_rate_hz', 2.0)
 
@@ -139,13 +169,17 @@ class ForkliftMissionNode(Node):
         self.declare_parameter('pallet_pose_topic', '/perception/pallet_pose')
         self.declare_parameter('pallet_detected_topic', '/perception/pallet_detected')
         self.declare_parameter('odom_topic', '/odometry/filtered')
+        self.declare_parameter('amcl_pose_topic', '/amcl_pose')
         self.declare_parameter('joint_states_topic', '/joint_states')
         self.declare_parameter('imu_topic', '/imu/data')
+        self.declare_parameter('e_stop_topic', '/e_stop')
         self.declare_parameter('dock_cmd_vel_topic', '/cmd_vel/docking')
         self.declare_parameter('fork_cmd_topic', '/fork_controller/commands')
         self.declare_parameter('mission_state_topic', '/mission/state')
         self.declare_parameter('start_service_name', '/mission/start_pick_place')
+        self.declare_parameter('cancel_service_name', '/mission/cancel')
         self.declare_parameter('nav_action_name', '/navigate_to_pose')
+        self.declare_parameter('bt_navigator_state_service', '/bt_navigator/get_state')
         self.declare_parameter('fork_joint_name', 'fork_carriage_joint')
 
         self.declare_parameter('predock_pose', [3.40, 0.00, 0.00])
@@ -176,17 +210,20 @@ class ForkliftMissionNode(Node):
 
         self.declare_parameter('backout_dist', 0.65)
         self.declare_parameter('retract_dist', 0.65)
-        self.declare_parameter('realign_backup_dist', 0.35)
+        self.declare_parameter('realign_backup_dist', 0.50)
 
         self.declare_parameter('perception_timeout_sec', 1.5)
         self.declare_parameter('max_realign_attempts', 2)
         self.declare_parameter('fork_timeout_sec', 8.0)
         self.declare_parameter('nav_timeout_sec', 90.0)
         self.declare_parameter('drive_timeout_sec', 15.0)
-        self.declare_parameter('max_tilt_rad', 0.35)
+        self.declare_parameter('max_tilt_rad', 0.15)
 
     def _load_parameters(self) -> None:
         self._auto_start = bool(self.get_parameter('auto_start').value)
+        self._require_amcl_for_auto_start = bool(
+            self.get_parameter('require_amcl_for_auto_start').value
+        )
         self._control_rate_hz = float(self.get_parameter('control_rate_hz').value)
         self._state_publish_rate_hz = float(self.get_parameter('state_publish_rate_hz').value)
 
@@ -196,13 +233,19 @@ class ForkliftMissionNode(Node):
         self._pallet_pose_topic = str(self.get_parameter('pallet_pose_topic').value)
         self._pallet_detected_topic = str(self.get_parameter('pallet_detected_topic').value)
         self._odom_topic = str(self.get_parameter('odom_topic').value)
+        self._amcl_pose_topic = str(self.get_parameter('amcl_pose_topic').value)
         self._joint_states_topic = str(self.get_parameter('joint_states_topic').value)
         self._imu_topic = str(self.get_parameter('imu_topic').value)
+        self._e_stop_topic = str(self.get_parameter('e_stop_topic').value)
         self._dock_cmd_vel_topic = str(self.get_parameter('dock_cmd_vel_topic').value)
         self._fork_cmd_topic = str(self.get_parameter('fork_cmd_topic').value)
         self._mission_state_topic = str(self.get_parameter('mission_state_topic').value)
         self._start_service_name = str(self.get_parameter('start_service_name').value)
+        self._cancel_service_name = str(self.get_parameter('cancel_service_name').value)
         self._nav_action_name = str(self.get_parameter('nav_action_name').value)
+        self._bt_navigator_state_service = str(
+            self.get_parameter('bt_navigator_state_service').value
+        )
         self._fork_joint_name = str(self.get_parameter('fork_joint_name').value)
 
         predock = [float(v) for v in self.get_parameter('predock_pose').value]
@@ -277,6 +320,20 @@ class ForkliftMissionNode(Node):
         if rpy is not None:
             self._imu_rpy = rpy
 
+    def _on_amcl_pose(self, _msg: PoseWithCovarianceStamped) -> None:
+        if not self._amcl_pose_received:
+            self._amcl_pose_received = True
+            self.get_logger().info('AMCL pozu alındı: konumlandırma hazır.')
+
+    def _on_e_stop(self, msg: Bool) -> None:
+        active = bool(msg.data)
+        if active != self._e_stop_active:
+            self._e_stop_active = active
+            if active:
+                self.get_logger().warn('E-stop aktif: görev zamanlayıcıları donduruluyor.')
+            else:
+                self.get_logger().info('E-stop kaldırıldı: görev kaldığı yerden devam ediyor.')
+
     def _on_start_service(
         self, _request: Trigger.Request, response: Trigger.Response
     ) -> Trigger.Response:
@@ -292,6 +349,23 @@ class ForkliftMissionNode(Node):
             self.get_logger().info(f'Servis çağrısı: {msg}')
         else:
             self.get_logger().warn(f'Servis çağrısı reddedildi: {msg}')
+        return response
+
+    def _on_cancel_service(
+        self, _request: Trigger.Request, response: Trigger.Response
+    ) -> Trigger.Response:
+        now_sec = self._now_sec()
+        self._cancel_active_nav()
+        # Aktif docking hızını kesmek için tek bir sıfır hız durdurma darbesi basılır.
+        self._publish_dock_cmd(0.0, 0.0)
+        ok, msg = self.sm.cancel(now_sec)
+        self._last_sub_state = self.sm.sub_state
+        self._last_fork_cmd_sec = None
+        self._last_fork_cmd_val = None
+        self._publish_state()
+        response.success = ok
+        response.message = msg
+        self.get_logger().info(f'İptal servisi: {msg}')
         return response
 
     def _publish_state(self) -> None:
@@ -400,6 +474,32 @@ class ForkliftMissionNode(Node):
                 self.get_logger().warn(f'Nav2 iptal hatası: {exc}')
             self._nav_goal_handle = None
 
+    def _poll_bt_navigator_active(self, now_sec: float) -> None:
+        if self._bt_navigator_active or self._bt_state_future is not None:
+            return
+        if (
+            self._last_bt_state_query_sec is not None
+            and 0.0 <= (now_sec - self._last_bt_state_query_sec) < 0.5
+        ):
+            return
+        if not self._bt_state_client.service_is_ready():
+            return
+        self._last_bt_state_query_sec = now_sec
+        future = self._bt_state_client.call_async(GetState.Request())
+        self._bt_state_future = future
+        future.add_done_callback(self._on_bt_state_response)
+
+    def _on_bt_state_response(self, future) -> None:
+        self._bt_state_future = None
+        try:
+            res = future.result()
+        except Exception as exc:
+            self.get_logger().warn(f'bt_navigator durum sorgu hatası: {exc}')
+            return
+        if res is not None and res.current_state.id == State.PRIMARY_STATE_ACTIVE:
+            self._bt_navigator_active = True
+            self.get_logger().info('bt_navigator ACTIVE durumuna geçti: Nav2 hedef kabulüne hazır.')
+
     def _on_control_timer(self) -> None:
         now_sec = self._now_sec()
         if now_sec <= 0.0:
@@ -407,14 +507,25 @@ class ForkliftMissionNode(Node):
             return
 
         if self._auto_start and not self._auto_start_done:
-            if self._odom_pose is not None and self._fork_pos is not None:
+            if not self._bt_navigator_active:
+                self._poll_bt_navigator_active(now_sec)
+            # Açılış yarış durumunu önlemek için odometri, çatal durumu, Nav2 sunucusu,
+            # bt_navigator ACTIVE lifecycle durumu ve (isteniyorsa) AMCL ilk pozu gelmeden görev başlatılmaz.
+            amcl_ready = (not self._require_amcl_for_auto_start) or self._amcl_pose_received
+            if (
+                self._odom_pose is not None
+                and self._fork_pos is not None
+                and self._nav_client.server_is_ready()
+                and self._bt_navigator_active
+                and amcl_ready
+            ):
                 ok, msg = self.sm.start(now_sec)
                 self._auto_start_done = True
                 if ok:
                     self._publish_state()
                     self.get_logger().info(f'auto_start tetiklendi: {msg}')
 
-        out = self.sm.step(
+        inputs = MissionInputs(
             now_sec=now_sec,
             odom_pose=self._odom_pose,
             fork_pos=self._fork_pos,
@@ -422,7 +533,9 @@ class ForkliftMissionNode(Node):
             pallet_detected=self._pallet_detected,
             pallet_stamp_sec=self._pallet_stamp_sec,
             imu_rpy=self._imu_rpy,
+            e_stop_active=self._e_stop_active,
         )
+        out = self.sm.step(inputs)
 
         if out.cancel_nav:
             self._cancel_active_nav()
@@ -446,15 +559,15 @@ class ForkliftMissionNode(Node):
             self._last_sub_state = out.sub_state
             if out.state_changed:
                 self._publish_state()
-            log_fn = (
-                self.get_logger().error
-                if out.state == MissionState.FAILED
-                else self.get_logger().info
-            )
-            log_fn(
+            status_msg = (
                 f'Durum: {out.state.value} / {out.sub_state.value}'
                 + (f' | {out.reason}' if out.reason else '')
             )
+            # Jazzy rclpy aynı çağrı satırında logger severity değişiminde ValueError fırlatır.
+            if out.state == MissionState.FAILED:
+                self.get_logger().error(status_msg)
+            else:
+                self.get_logger().info(status_msg)
 
 
 def main(args=None) -> None:

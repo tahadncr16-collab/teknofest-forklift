@@ -10,6 +10,7 @@ import pytest
 from robot_mission.docking_controller import (
     ForkliftMissionStateMachine,
     MissionConfig,
+    MissionInputs,
     MissionState,
     MissionSubState,
     quaternion_to_rpy,
@@ -276,3 +277,180 @@ def test_timeouts_and_safety_tilt():
     ok_restart, _ = sm_tilt.start(3.0)
     assert ok_restart
     assert sm_tilt.state == MissionState.NAV_TO_PREDOCK
+
+
+def test_default_config_hardened_parameters():
+    cfg = MissionConfig()
+    assert cfg.max_tilt_rad == pytest.approx(0.15)
+    assert cfg.realign_backup_dist == pytest.approx(0.50)
+
+    # Varsayılan ~8.6° (0.15 rad) sınırı 0.18 rad eğimde erken FAILED tetiklemeli.
+    sm = ForkliftMissionStateMachine()
+    sm.start(0.0)
+    sm.step(0.1, (0.0, 0.0, 0.0), 0.005, None, False, None)
+    out = sm.step(0.2, (0.1, 0.0, 0.0), 0.005, None, False, None, imu_rpy=(0.18, 0.0, 0.0))
+    assert out.state == MissionState.FAILED
+    assert out.cancel_nav
+
+
+def test_cancel_resets_active_and_terminal_states():
+    # 1) NAV_TO_PREDOCK içinden iptal.
+    sm = _make_sm()
+    ok, _ = sm.cancel(0.5)
+    assert ok
+    assert sm.state == MissionState.IDLE
+
+    sm.start(1.0)
+    sm.step(1.1, (0.0, 0.0, 0.0), 0.005, None, False, None)
+    assert sm.state == MissionState.NAV_TO_PREDOCK
+    assert sm.sub_state == MissionSubState.NAVIGATING
+
+    ok, _ = sm.cancel(2.0)
+    assert ok
+    assert sm.state == MissionState.IDLE
+    assert sm.sub_state == MissionSubState.NONE
+    assert not sm._nav_active
+    assert sm._last_step_sec is None
+    # İptal sonrası gecikmiş Nav2 sonucu durumu bozmamalı.
+    sm.notify_nav_succeeded(2.5)
+    out = sm.step(2.6, (0.0, 0.0, 0.0), 0.005, None, False, None)
+    assert out.state == MissionState.IDLE
+    assert not out.publish_cmd_vel
+
+    # 2) ALIGN_AND_DOCK / REALIGN_BACKUP içinden iptal tüm sayaç ve hedefleri temizlemeli.
+    sm.start(3.0)
+    sm.step(3.1, (0.0, 0.0, 0.0), 0.005, None, False, None)
+    sm.notify_nav_succeeded(4.0)
+    sm.step(4.1, (3.4, 0.0, 0.0), 0.005, None, False, None)
+    sm.step(4.2, (3.8, 0.0, 0.0), 0.005, (0.78, 0.06, 0.0), True, 4.2)
+    out = sm.step(4.3, (3.8, 0.0, 0.0), 0.005, (0.78, 0.06, 0.0), True, 4.3)
+    assert out.sub_state == MissionSubState.REALIGN_BACKUP
+    assert sm._realign_attempts == 1
+    assert sm._target_drive_dist == pytest.approx(0.50)
+
+    ok, _ = sm.cancel(4.5)
+    assert ok
+    assert sm.state == MissionState.IDLE
+    assert sm.sub_state == MissionSubState.NONE
+    assert sm._realign_attempts == 0
+    assert sm._drive_start_x == 0.0
+    assert sm._drive_start_y == 0.0
+    assert sm._hold_yaw == 0.0
+    assert sm._target_drive_dist == 0.0
+
+    # 3) FAILED durumundan iptal -> IDLE ve yeniden başlatılabilir.
+    sm.start(5.0)
+    sm.step(5.2, (0.0, 0.0, 0.0), 0.005, None, False, None, imu_rpy=(0.25, 0.0, 0.0))
+    assert sm.state == MissionState.FAILED
+    ok, _ = sm.cancel(6.0)
+    assert ok
+    assert sm.state == MissionState.IDLE
+    ok_restart, _ = sm.start(7.0)
+    assert ok_restart
+    assert sm.state == MissionState.NAV_TO_PREDOCK
+
+
+def test_estop_freezes_timers_and_resumes():
+    sm = _make_sm(perception_timeout_sec=1.5, drive_timeout_sec=5.0)
+    sm.start(0.0)
+    sm.step(MissionInputs(now_sec=0.1, odom_pose=(0.0, 0.0, 0.0), fork_pos=0.005))
+    sm.notify_nav_succeeded(1.0)
+    sm.step(MissionInputs(now_sec=1.1, odom_pose=(3.4, 0.0, 0.0), fork_pos=0.005))
+
+    # 1) APPROACH sırasında E-stop: perception_timeout_sec (1.5 s) dolmamalı ve 0 hız dönmeli.
+    out = sm.step(MissionInputs(
+        now_sec=1.2, odom_pose=(3.4, 0.0, 0.0), fork_pos=0.005,
+        pallet_pose=(1.10, 0.01, 0.0), pallet_detected=True, pallet_stamp_sec=1.2,
+    ))
+    assert out.sub_state == MissionSubState.APPROACH
+    assert out.linear_x > 0.0
+
+    out = sm.step(MissionInputs(
+        now_sec=10.0, odom_pose=(3.4, 0.0, 0.0), fork_pos=0.005,
+        pallet_detected=False, e_stop_active=True,
+    ))
+    assert out.state == MissionState.ALIGN_AND_DOCK
+    assert out.sub_state == MissionSubState.APPROACH
+    assert out.publish_cmd_vel
+    assert out.linear_x == 0.0
+    assert out.angular_z == 0.0
+
+    # E-stop kalkınca kaldığı yerden taze algılama ile devam eder.
+    out = sm.step(MissionInputs(
+        now_sec=10.2, odom_pose=(3.81, 0.0, 0.0), fork_pos=0.005,
+        pallet_pose=(0.78, 0.0, 0.0), pallet_detected=True, pallet_stamp_sec=10.2,
+        e_stop_active=False,
+    ))
+    assert out.sub_state == MissionSubState.FINE_ALIGN
+
+    # 2) BLIND_INSERT sırasında E-stop: drive_timeout_sec (5.0 s) donmalı.
+    out = sm.step(MissionInputs(
+        now_sec=10.3, odom_pose=(3.81, 0.0, 0.0), fork_pos=0.005,
+        pallet_pose=(0.78, 0.0, 0.0), pallet_detected=True, pallet_stamp_sec=10.3,
+    ))
+    assert out.sub_state == MissionSubState.BLIND_INSERT
+
+    # 3.0 s normal sürüş (drive elapsed = 3.0 s).
+    out = sm.step(MissionInputs(now_sec=13.3, odom_pose=(3.95, 0.0, 0.0), fork_pos=0.005))
+    assert out.sub_state == MissionSubState.BLIND_INSERT
+    assert out.linear_x == pytest.approx(sm.cfg.insert_vel_x)
+
+    # 20.0 s E-stop -> hala FAILED olmamalı, hız 0 olmalı.
+    out = sm.step(MissionInputs(
+        now_sec=13.4, odom_pose=(3.95, 0.0, 0.0), fork_pos=0.005, e_stop_active=True
+    ))
+    out = sm.step(MissionInputs(
+        now_sec=33.4, odom_pose=(3.95, 0.0, 0.0), fork_pos=0.005, e_stop_active=True
+    ))
+    assert out.state == MissionState.ALIGN_AND_DOCK
+    assert out.sub_state == MissionSubState.BLIND_INSERT
+    assert out.linear_x == 0.0
+    assert out.angular_z == 0.0
+
+    # E-stop kalkınca kalan ~2.0 s içinde sürüş devam eder, sonra normal timeout çalışır.
+    out = sm.step(MissionInputs(
+        now_sec=34.0, odom_pose=(4.05, 0.0, 0.0), fork_pos=0.005, e_stop_active=False
+    ))
+    assert out.sub_state == MissionSubState.BLIND_INSERT
+    assert out.linear_x == pytest.approx(sm.cfg.insert_vel_x)
+
+    # 3) LIFT_AND_BACKOUT / BACKING_OUT sırasında E-stop.
+    out = sm.step(MissionInputs(now_sec=34.5, odom_pose=(4.23, 0.0, 0.0), fork_pos=0.005))
+    assert out.state == MissionState.LIFT_AND_BACKOUT
+    out = sm.step(MissionInputs(now_sec=35.0, odom_pose=(4.23, 0.0, 0.0), fork_pos=0.100))
+    assert out.sub_state == MissionSubState.SETTLING
+    out = sm.step(MissionInputs(now_sec=35.6, odom_pose=(4.23, 0.0, 0.0), fork_pos=0.100))
+    assert out.sub_state == MissionSubState.BACKING_OUT
+
+    out = sm.step(MissionInputs(
+        now_sec=50.0, odom_pose=(4.23, 0.0, 0.0), fork_pos=0.100, e_stop_active=True
+    ))
+    assert out.state == MissionState.LIFT_AND_BACKOUT
+    assert out.sub_state == MissionSubState.BACKING_OUT
+    assert out.linear_x == 0.0
+    assert out.angular_z == 0.0
+
+    out = sm.step(MissionInputs(
+        now_sec=50.5, odom_pose=(3.55, 0.0, 0.0), fork_pos=0.100, e_stop_active=False
+    ))
+    assert out.state == MissionState.TRANSPORT
+
+    # 4) PLACE_AND_RETRACT / RETRACTING sırasında E-stop -> serbest kalınca DONE.
+    sm.notify_nav_succeeded(60.0)
+    sm.step(MissionInputs(now_sec=60.1, odom_pose=(0.50, 1.65, math.pi / 2.0), fork_pos=0.100))
+    sm.step(MissionInputs(now_sec=60.5, odom_pose=(0.50, 1.65, math.pi / 2.0), fork_pos=0.005))
+    out = sm.step(MissionInputs(now_sec=61.1, odom_pose=(0.50, 1.65, math.pi / 2.0), fork_pos=0.005))
+    assert out.sub_state == MissionSubState.RETRACTING
+
+    out = sm.step(MissionInputs(
+        now_sec=75.0, odom_pose=(0.50, 1.65, math.pi / 2.0), fork_pos=0.005, e_stop_active=True
+    ))
+    assert out.state == MissionState.PLACE_AND_RETRACT
+    assert out.sub_state == MissionSubState.RETRACTING
+    assert out.linear_x == 0.0
+
+    out = sm.step(MissionInputs(
+        now_sec=75.5, odom_pose=(0.50, 0.99, math.pi / 2.0), fork_pos=0.005, e_stop_active=False
+    ))
+    assert out.state == MissionState.DONE
+    assert out.send_stop_pulse

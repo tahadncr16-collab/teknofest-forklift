@@ -41,5 +41,19 @@ pallet_detector_node:
     publish_debug_image: true
 
     # Üstel hareketli ortalama (EMA) yumuşatma katsayısı: (0.0, 1.0].
-    # 0.4 yüksek frekanslı PnP titreşimini bastırırken 30 Hz'de düşük gecikme korur.
+    # 0.4 yüksek frekanslı PnP titreşimini bastırırken 15 Hz'de düşük gecikme korur.
     pose_smoothing_alpha: 0.4
+
+    # Tek karelik bulanıklık/kayıpta EMA geçmişini korumak için gereken ardışık kayıp kare eşiği.
+    missed_frames_before_reset: 3
+
+    # İşleme hızı sınırlama [Hz]: görev aktifken (active_mission_states veya /mission/state
+    # henüz gelmediyse) max_process_rate_hz; diğer durumlarda CPU tasarrufu için idle_process_rate_hz.
+    max_process_rate_hz: 15.0
+    idle_process_rate_hz: 2.0
+    mission_state_topic: "/mission/state"
+    active_mission_states: ["ALIGN_AND_DOCK"]
+
+    # Kamera gövdeye sabit bağlı olduğu için front_camera_optical_link -> base_footprint
+    # dönüşümünü ilk başarılı sorgudan sonra önbellekle.
+    cache_static_tf: true

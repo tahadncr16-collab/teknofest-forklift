@@ -3,12 +3,16 @@
 # Kontrat: docs/INTERFACES.md §2, §3, §4; docs/PHASE2_PLAN.md (koordinat sözleşmesi)
 
 import math
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import cv2
 import numpy as np
 import pytest
 
 from robot_perception.pallet_detector_node import (
+    AdaptiveRateLimiter,
+    PalletDetectorNode,
     PoseEmaSmoother,
     build_aruco_dictionary,
     build_aruco_parameters,
@@ -318,3 +322,232 @@ def test_target_id_filter_and_ema_smoother():
     p3, y3 = smoother.update(1, np.array([2.0, -0.5, 0.15]), 0.1)
     assert np.allclose(p3, [2.0, -0.5, 0.15])
     assert abs(y3 - 0.1) < 1e-9
+
+
+def test_ema_debounce_resets_only_after_consecutive_misses():
+    """Tek veya çift kayıp karede EMA korunur; 3. ardışık kayıpta sıfırlanır."""
+    smoother = PoseEmaSmoother(alpha=0.5, missed_frames_before_reset=3)
+    p0, y0 = smoother.update(0, np.array([1.0, 0.0, 0.15]), 0.0)
+    assert np.allclose(p0, [1.0, 0.0, 0.15])
+    assert abs(y0) < 1e-9
+
+    assert not smoother.note_miss()
+    assert not smoother.note_miss()
+    assert smoother.has_state
+    assert smoother.missed_count == 2
+
+    # Araya tespit girince sayaç sıfırlanır ve önceki EMA durumuyla devam edilir.
+    p1, y1 = smoother.update(0, np.array([1.2, 0.2, 0.15]), 0.2)
+    assert smoother.missed_count == 0
+    assert np.allclose(p1, [1.1, 0.1, 0.15])
+    assert abs(y1 - 0.1) < 1e-9
+
+    # 3 ardışık kayıpta filtre sıfırlanır; sonraki tespit doğrudan kabul edilir.
+    assert not smoother.note_miss()
+    assert not smoother.note_miss()
+    assert smoother.note_miss()
+    assert not smoother.has_state
+    p2, y2 = smoother.update(0, np.array([2.0, -0.4, 0.15]), -0.3)
+    assert np.allclose(p2, [2.0, -0.4, 0.15])
+    assert abs(y2 - (-0.3)) < 1e-9
+
+
+def test_detect_best_marker_uses_cached_obj_pts(monkeypatch):
+    """Ön-hesaplanmış obj_pts verildiğinde detect_best_marker aynı nesneyi solvePnP'ye iletir."""
+    pos_bf = np.array([1.20, 0.0, 0.15], dtype=np.float64)
+    gray, k, dist, _, _, _ = _render_marker_scene(pos_bf, 0.0, marker_id=0)
+    cached_obj_pts = build_marker_object_points(0.10)
+    aruco_dict = build_aruco_dictionary('DICT_4X4_50')
+    aruco_params = build_aruco_parameters()
+
+    real_solve_pnp = cv2.solvePnP
+    seen_obj_pts = []
+
+    def spy_solve_pnp(obj_pts, *args, **kwargs):
+        seen_obj_pts.append(obj_pts)
+        return real_solve_pnp(obj_pts, *args, **kwargs)
+
+    monkeypatch.setattr(cv2, 'solvePnP', spy_solve_pnp)
+    best, _, _ = detect_best_marker(
+        gray,
+        k,
+        dist,
+        aruco_dict,
+        aruco_params,
+        marker_size=0.10,
+        obj_pts=cached_obj_pts,
+    )
+    assert best is not None
+    assert len(seen_obj_pts) == 1
+    assert seen_obj_pts[0] is cached_obj_pts
+
+
+def test_adaptive_rate_limiter_states_and_clock_jump():
+    """Görev durumuna göre 15/2 Hz kısıtlama ve geri sıçrayan saat güvenliği."""
+    limiter = AdaptiveRateLimiter(
+        max_rate_hz=15.0,
+        idle_rate_hz=2.0,
+        active_states=['ALIGN_AND_DOCK'],
+    )
+
+    # /mission/state henüz gelmemişse bağımsız test modu: 15 Hz.
+    assert limiter.target_rate_hz() == 15.0
+    assert limiter.should_process(10.000)
+    assert not limiter.should_process(10.030)
+    assert limiter.should_process(10.067)
+
+    # Aktif olmayan durumda 2 Hz'e (0.5 s periyot) kısılır.
+    limiter.set_mission_state('NAV_TO_PREDOCK')
+    assert limiter.target_rate_hz() == 2.0
+    assert not limiter.should_process(10.200)
+    assert not limiter.should_process(10.500)
+    assert limiter.should_process(10.567)
+
+    # ALIGN_AND_DOCK durumuna geçince tekrar 15 Hz olur.
+    limiter.set_mission_state('ALIGN_AND_DOCK')
+    assert limiter.target_rate_hz() == 15.0
+    assert not limiter.should_process(10.600)
+    assert limiter.should_process(10.634)
+
+    # Zaman geri sıçrarsa (sim reset) kilitlenmez ve referans yenilenir.
+    assert limiter.should_process(1.000)
+    assert not limiter.should_process(1.020)
+    assert limiter.should_process(1.067)
+
+
+def _make_stamp(sec: int, nanosec: int = 0):
+    return SimpleNamespace(sec=sec, nanosec=nanosec)
+
+
+def _make_image_stub(sec: int, nanosec: int, encoding: str = '32FC1'):
+    return SimpleNamespace(
+        header=SimpleNamespace(stamp=_make_stamp(sec, nanosec), frame_id='front_camera_optical_link'),
+        encoding=encoding,
+    )
+
+
+def _make_bare_detector_node(use_depth_fusion: bool = True, cache_static_tf: bool = True):
+    """rclpy.init gerektirmeden PalletDetectorNode yardımcı metodlarını test etmek için stub kurar."""
+    node = PalletDetectorNode.__new__(PalletDetectorNode)
+    node._use_depth_fusion = use_depth_fusion
+    node._depth_max_age_sec = 0.5
+    node._latest_depth_msg = None
+    node._latest_depth_stamp_ns = None
+    node._decoded_depth_msg = None
+    node._latest_depth = None
+    node._warned_depth_encoding = False
+    node._cache_static_tf = cache_static_tf
+    node._target_frame = 'base_footprint'
+    node._tf_cache = {}
+    node._bridge = MagicMock()
+    node._tf_buffer = MagicMock()
+    node.get_logger = MagicMock(return_value=MagicMock())
+    return node
+
+
+def test_lazy_depth_decode_and_single_decode_per_frame():
+    """_depth_cb çözme yapmaz; _get_fresh_depth yalnızca taze ve yeni kareyi bir kez çözer."""
+    node = _make_bare_detector_node()
+    expected_depth = np.full((10, 10), 1.5, dtype=np.float32)
+    node._bridge.imgmsg_to_cv2.return_value = expected_depth
+
+    depth_msg = _make_image_stub(sec=5, nanosec=0, encoding='32FC1')
+    node._depth_cb(depth_msg)
+    assert node._bridge.imgmsg_to_cv2.call_count == 0
+
+    # Bayat RGB zaman damgası: derinlik hiç çözülmemeli.
+    stale_rgb = _make_image_stub(sec=6, nanosec=0, encoding='bgr8')
+    assert node._get_fresh_depth(stale_rgb) is None
+    assert node._bridge.imgmsg_to_cv2.call_count == 0
+
+    # Taze RGB zaman damgası: yalnızca ilk çağrıda çözülür, ikinci çağrıda önbellek döner.
+    fresh_rgb = _make_image_stub(sec=5, nanosec=100_000_000, encoding='bgr8')
+    d1 = node._get_fresh_depth(fresh_rgb)
+    d2 = node._get_fresh_depth(fresh_rgb)
+    assert d1 is expected_depth
+    assert d2 is expected_depth
+    assert node._bridge.imgmsg_to_cv2.call_count == 1
+
+    # Yeni derinlik mesajı gelince tekrar çözülür.
+    depth_msg_16u = _make_image_stub(sec=5, nanosec=200_000_000, encoding='16UC1')
+    node._bridge.imgmsg_to_cv2.return_value = np.full((10, 10), 2000, dtype=np.uint16)
+    node._depth_cb(depth_msg_16u)
+    assert node._bridge.imgmsg_to_cv2.call_count == 1
+    d3 = node._get_fresh_depth(_make_image_stub(sec=5, nanosec=210_000_000, encoding='bgr8'))
+    assert d3 is not None
+    assert np.allclose(d3, 2.0)
+    assert node._bridge.imgmsg_to_cv2.call_count == 2
+
+
+def test_static_tf_cache_reuses_first_lookup():
+    """cache_static_tf açıkken aynı source_frame için TF2 sorgusu yalnızca bir kez yapılır."""
+    tf_msg = SimpleNamespace(
+        transform=SimpleNamespace(
+            translation=SimpleNamespace(x=0.3, y=0.0, z=0.15),
+            rotation=SimpleNamespace(x=0.0, y=0.0, z=0.0, w=1.0),
+        )
+    )
+    node = _make_bare_detector_node(cache_static_tf=True)
+    node._tf_buffer.lookup_transform.return_value = tf_msg
+
+    r1, t1 = node._get_target_transform('front_camera_optical_link')
+    r2, t2 = node._get_target_transform('front_camera_optical_link')
+    assert node._tf_buffer.lookup_transform.call_count == 1
+    assert r1 is r2 and t1 is t2
+    assert np.allclose(t1, [0.3, 0.0, 0.15])
+
+    # Farklı frame adı kendi önbellek anahtarına sahip olmalı.
+    node._get_target_transform('aux_camera_optical_link')
+    assert node._tf_buffer.lookup_transform.call_count == 2
+
+    # cache_static_tf kapalıysa her çağrıda lookup_transform çağrılır.
+    node_uncached = _make_bare_detector_node(cache_static_tf=False)
+    node_uncached._tf_buffer.lookup_transform.return_value = tf_msg
+    node_uncached._get_target_transform('front_camera_optical_link')
+    node_uncached._get_target_transform('front_camera_optical_link')
+    assert node_uncached._tf_buffer.lookup_transform.call_count == 2
+
+
+def test_image_cb_rate_limits_and_skips_depth_decode_when_no_marker():
+    """_image_cb boşta 2 Hz kısma yapar, header stamp=0 ise clock kullanır ve etiket yoksa derinlik çözmez."""
+    node = _make_bare_detector_node()
+    node._camera_matrix = _synthetic_camera_matrix()
+    node._dist_coeffs = np.zeros(5, dtype=np.float64)
+    node._aruco_dict = build_aruco_dictionary('DICT_4X4_50')
+    node._aruco_params = build_aruco_parameters()
+    node._marker_size = 0.10
+    node._target_marker_id = -1
+    node._obj_pts = build_marker_object_points(0.10)
+    node._smoother = PoseEmaSmoother(alpha=0.4, missed_frames_before_reset=3)
+    node._rate_limiter = AdaptiveRateLimiter(
+        max_rate_hz=15.0, idle_rate_hz=2.0, active_states=['ALIGN_AND_DOCK']
+    )
+    node._rate_limiter.set_mission_state('IDLE')
+    node._detected_pub = MagicMock()
+    node._id_pub = MagicMock()
+    node._debug_pub = MagicMock()
+    node._debug_pub.get_subscription_count.return_value = 0
+    node._publish_debug_image = False
+
+    # Etiket içermeyen boş BGR görüntü ve bir derinlik mesajı.
+    blank_bgr = np.full((120, 160, 3), 180, dtype=np.uint8)
+    node._bridge.imgmsg_to_cv2.return_value = blank_bgr
+    node._depth_cb(_make_image_stub(sec=10, nanosec=0, encoding='32FC1'))
+
+    # Clock fallback (stamp=0): ilk kare işlenir, 0.1 s sonraki kare 2 Hz sınırı nedeniyle atlanır.
+    clock_mock = MagicMock()
+    clock_mock.now.return_value = SimpleNamespace(nanoseconds=10_000_000_000)
+    node.get_clock = MagicMock(return_value=clock_mock)
+
+    node._image_cb(_make_image_stub(sec=0, nanosec=0, encoding='bgr8'))
+    assert node._bridge.imgmsg_to_cv2.call_count == 1  # yalnızca RGB çözüldü, derinlik çözülmedi
+
+    clock_mock.now.return_value = SimpleNamespace(nanoseconds=10_100_000_000)
+    node._image_cb(_make_image_stub(sec=0, nanosec=0, encoding='bgr8'))
+    assert node._bridge.imgmsg_to_cv2.call_count == 1  # kısıtlandığı için atlandı
+
+    # 0.55 s sonra tekrar işlenir; yine etiket olmadığı için derinlik çözülmez.
+    clock_mock.now.return_value = SimpleNamespace(nanoseconds=10_550_000_000)
+    node._image_cb(_make_image_stub(sec=0, nanosec=0, encoding='bgr8'))
+    assert node._bridge.imgmsg_to_cv2.call_count == 2
+    assert node._decoded_depth_msg is None

@@ -23,7 +23,10 @@ twist_mux:
         priority: 100
       docking:
         topic: /cmd_vel/docking
-        timeout: 0.5
+        # 20 Hz docking akışı için 5 periyotluk güvenli pay bırakırken
+        # BACKING_OUT -> TRANSPORT geçişinde Nav2 (/cmd_vel/nav) devralma
+        # gecikmesini 0.5 s'den 0.25 s'ye indirir.
+        timeout: 0.25
         priority: 50
       navigation:
         topic: /cmd_vel/nav

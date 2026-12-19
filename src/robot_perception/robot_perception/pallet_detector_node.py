@@ -4,7 +4,7 @@
 # Kontrat: docs/INTERFACES.md §2, §3, §4 (/perception/*); docs/DECISIONS.md D-009, D-013; docs/PHASE2_PLAN.md
 
 import math
-from typing import Optional, Tuple
+from typing import Dict, Iterable, Optional, Tuple
 
 import cv2
 from cv_bridge import CvBridge, CvBridgeError
@@ -15,7 +15,7 @@ from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import CameraInfo, Image
-from std_msgs.msg import Bool, Int32
+from std_msgs.msg import Bool, Int32, String
 import tf2_ros
 
 
@@ -34,6 +34,11 @@ ARUCO_DICTIONARIES = {
 def wrap_angle(angle: float) -> float:
     """Açıyı [-pi, +pi] aralığına indirger."""
     return math.atan2(math.sin(angle), math.cos(angle))
+
+
+def stamp_to_ns(stamp) -> int:
+    """ROS 2 builtin_interfaces/Time damgasını nanosaniye tamsayısına çevirir."""
+    return int(stamp.sec) * 1_000_000_000 + int(stamp.nanosec)
 
 
 def yaw_to_quaternion(yaw: float) -> Tuple[float, float, float, float]:
@@ -205,15 +210,20 @@ def detect_best_marker(
     aruco_params,
     marker_size: float,
     target_marker_id: int = -1,
+    obj_pts: Optional[np.ndarray] = None,
 ):
-    """Gri tonlamalı karede ArUco arar, ID filtresi/en yakın seçimi ve IPPE_SQUARE PnP uygular."""
+    """Gri tonlamalı karede ArUco arar, ID filtresi/en yakın seçimi ve IPPE_SQUARE PnP uygular.
+
+    obj_pts verilirse her karede yeniden dizi tahsis edilmeden önbellekli 3B köşe şablonu kullanılır.
+    """
     corners_all, ids_all, _ = cv2.aruco.detectMarkers(
         gray_img, aruco_dict, parameters=aruco_params
     )
     if ids_all is None or len(ids_all) == 0:
         return None, corners_all, ids_all
 
-    obj_pts = build_marker_object_points(marker_size)
+    if obj_pts is None:
+        obj_pts = build_marker_object_points(marker_size)
     best = None
     best_dist = float('inf')
 
@@ -245,23 +255,101 @@ def detect_best_marker(
     return best, corners_all, ids_all
 
 
+class AdaptiveRateLimiter:
+    """Görev durumuna göre aktif/boşta işleme hızını sınırlayan deterministik kapı.
+
+    /mission/state henüz gelmediyse (bağımsız testler) veya aktif durumlardaysa max_rate_hz;
+    aksi durumda CPU yükünü düşürmek için idle_rate_hz uygulanır. Zaman geri sıçrarsa
+    (ör. simülasyon sıfırlaması) kilitlenmeyi önlemek için kare kabul edilip referans yenilenir.
+    """
+
+    def __init__(
+        self,
+        max_rate_hz: float,
+        idle_rate_hz: float,
+        active_states: Optional[Iterable[str]] = None,
+    ):
+        self._max_rate_hz = float(max_rate_hz)
+        self._idle_rate_hz = float(idle_rate_hz)
+        self._active_states = frozenset(str(s).strip() for s in (active_states or ()))
+        self._mission_state: Optional[str] = None
+        self._last_process_sec: Optional[float] = None
+
+    def set_mission_state(self, state: str) -> None:
+        self._mission_state = str(state).strip()
+
+    @property
+    def mission_state(self) -> Optional[str]:
+        return self._mission_state
+
+    def target_rate_hz(self) -> float:
+        if self._mission_state is None or self._mission_state in self._active_states:
+            return self._max_rate_hz
+        return self._idle_rate_hz
+
+    def should_process(self, now_sec: float) -> bool:
+        rate_hz = self.target_rate_hz()
+        if rate_hz <= 0.0:
+            # 0 veya negatif hız değeri kısıtlama olmadığı anlamına gelir.
+            self._last_process_sec = now_sec
+            return True
+
+        min_period_sec = 1.0 / rate_hz
+        if self._last_process_sec is None:
+            self._last_process_sec = now_sec
+            return True
+
+        dt = now_sec - self._last_process_sec
+        if dt < 0.0:
+            # Geri sıçrayan saat (sim reset / rosbag loop) durumunda kalıcı bloklamayı önle.
+            self._last_process_sec = now_sec
+            return True
+
+        # Kayan nokta yuvarlamasında sınırda gelen kareyi kaçırmamak için 1 us tolerans.
+        if dt + 1e-6 >= min_period_sec:
+            self._last_process_sec = now_sec
+            return True
+        return False
+
+
 class PoseEmaSmoother:
     """Pozisyon (x, y, z) ve dairesel yaw açısı için deterministik EMA yumuşatıcısı."""
 
-    def __init__(self, alpha: float):
+    def __init__(self, alpha: float, missed_frames_before_reset: int = 1):
         if not (0.0 < alpha <= 1.0):
             raise ValueError(f'pose_smoothing_alpha (0.0, 1.0] aralığında olmalı, gelen: {alpha}')
         self._alpha = float(alpha)
+        # Tek karelik hareket bulanıklığında filtre geçmişini hemen atmamak için eşik tutulur.
+        self._missed_frames_before_reset = max(int(missed_frames_before_reset), 1)
+        self._missed_count = 0
         self._last_id: Optional[int] = None
         self._pos: Optional[np.ndarray] = None
         self._yaw: Optional[float] = None
 
+    @property
+    def missed_count(self) -> int:
+        return self._missed_count
+
+    @property
+    def has_state(self) -> bool:
+        return self._pos is not None and self._yaw is not None
+
     def reset(self) -> None:
+        self._missed_count = 0
         self._last_id = None
         self._pos = None
         self._yaw = None
 
+    def note_miss(self) -> bool:
+        """Kayıp kare sayacını artırır; eşiğe ulaşılırsa durumu sıfırlayıp True döndürür."""
+        self._missed_count += 1
+        if self._missed_count >= self._missed_frames_before_reset:
+            self.reset()
+            return True
+        return False
+
     def update(self, marker_id: int, pos: np.ndarray, yaw: float) -> Tuple[np.ndarray, float]:
+        self._missed_count = 0
         pos_arr = np.asarray(pos, dtype=np.float64).reshape(3)
         if self._pos is None or self._yaw is None or self._last_id != marker_id:
             # Farklı bir palet ID'sine geçildiğinde veya tespit yeni başladığında eski durum sıfırlanır.
@@ -300,6 +388,12 @@ class PalletDetectorNode(Node):
         self.declare_parameter('marker_to_pallet_front_offset', 0.0)
         self.declare_parameter('publish_debug_image', True)
         self.declare_parameter('pose_smoothing_alpha', 0.4)
+        self.declare_parameter('missed_frames_before_reset', 3)
+        self.declare_parameter('max_process_rate_hz', 15.0)
+        self.declare_parameter('idle_process_rate_hz', 2.0)
+        self.declare_parameter('mission_state_topic', '/mission/state')
+        self.declare_parameter('active_mission_states', ['ALIGN_AND_DOCK'])
+        self.declare_parameter('cache_static_tf', True)
 
         dict_name = self.get_parameter('aruco_dictionary').value
         self._marker_size = float(self.get_parameter('marker_size').value)
@@ -317,16 +411,33 @@ class PalletDetectorNode(Node):
         self._front_offset = float(self.get_parameter('marker_to_pallet_front_offset').value)
         self._publish_debug_image = bool(self.get_parameter('publish_debug_image').value)
         alpha = float(self.get_parameter('pose_smoothing_alpha').value)
+        missed_reset = int(self.get_parameter('missed_frames_before_reset').value)
+        max_rate_hz = float(self.get_parameter('max_process_rate_hz').value)
+        idle_rate_hz = float(self.get_parameter('idle_process_rate_hz').value)
+        mission_state_topic = str(self.get_parameter('mission_state_topic').value)
+        active_mission_states = list(self.get_parameter('active_mission_states').value)
+        self._cache_static_tf = bool(self.get_parameter('cache_static_tf').value)
 
         self._aruco_dict = build_aruco_dictionary(dict_name)
         self._aruco_params = build_aruco_parameters()
-        self._smoother = PoseEmaSmoother(alpha)
+        # 3B etiket köşe şablonu sabit boyutlu olduğundan kare başına tahsis etmemek için ön-hesaplanır.
+        self._obj_pts = build_marker_object_points(self._marker_size)
+        self._smoother = PoseEmaSmoother(alpha, missed_frames_before_reset=missed_reset)
+        self._rate_limiter = AdaptiveRateLimiter(
+            max_rate_hz=max_rate_hz,
+            idle_rate_hz=idle_rate_hz,
+            active_states=active_mission_states,
+        )
         self._bridge = CvBridge()
 
         self._camera_matrix: Optional[np.ndarray] = None
         self._dist_coeffs: Optional[np.ndarray] = None
-        self._latest_depth: Optional[np.ndarray] = None
+        # Tembel derinlik çözme: callback yalnızca ham Image referansını saklar, çözme PnP sonrası yapılır.
+        self._latest_depth_msg: Optional[Image] = None
         self._latest_depth_stamp_ns: Optional[int] = None
+        self._decoded_depth_msg: Optional[Image] = None
+        self._latest_depth: Optional[np.ndarray] = None
+        self._tf_cache: Dict[str, Tuple[np.ndarray, np.ndarray]] = {}
         self._warned_no_cam_info = False
         self._warned_depth_encoding = False
 
@@ -362,11 +473,19 @@ class PalletDetectorNode(Node):
         self._image_sub = self.create_subscription(
             Image, image_topic, self._image_cb, sensor_qos
         )
+        self._mission_state_sub = None
+        if mission_state_topic:
+            # /mission/state opsiyoneldir; robot_mission RELIABLE yayınladığından output_qos ile uyumludur.
+            self._mission_state_sub = self.create_subscription(
+                String, mission_state_topic, self._mission_state_cb, output_qos
+            )
 
         self.get_logger().info(
             f'pallet_detector_node hazır | sözlük={dict_name}, etiket={self._marker_size:.3f} m, '
             f'target_id={self._target_marker_id}, hedef_frame={self._target_frame}, '
-            f'depth_fusion={self._use_depth_fusion}, alpha={alpha:.2f}'
+            f'depth_fusion={self._use_depth_fusion}, alpha={alpha:.2f}, '
+            f'max_hz={max_rate_hz:.1f}, idle_hz={idle_rate_hz:.1f}, '
+            f'cache_static_tf={self._cache_static_tf}, miss_reset={missed_reset}'
         )
 
     def _camera_info_cb(self, msg: CameraInfo) -> None:
@@ -381,42 +500,80 @@ class PalletDetectorNode(Node):
         else:
             self._dist_coeffs = np.zeros(5, dtype=np.float64)
 
+    def _mission_state_cb(self, msg: String) -> None:
+        self._rate_limiter.set_mission_state(msg.data)
+
+    def _msg_or_clock_sec(self, msg: Image) -> float:
+        """Hız kısıtlama zaman ölçümünde header stamp kullanır; sıfırsa node saatine düşer."""
+        stamp_ns = stamp_to_ns(msg.header.stamp)
+        if stamp_ns > 0:
+            return stamp_ns * 1e-9
+        return self.get_clock().now().nanoseconds * 1e-9
+
     def _depth_cb(self, msg: Image) -> None:
         if not self._use_depth_fusion:
             return
-        try:
-            if msg.encoding == '32FC1':
-                depth = self._bridge.imgmsg_to_cv2(msg, desired_encoding='32FC1')
-            elif msg.encoding == '16UC1':
-                depth_mm = self._bridge.imgmsg_to_cv2(msg, desired_encoding='16UC1')
-                depth = depth_mm.astype(np.float32) * 0.001
-            else:
-                if not self._warned_depth_encoding:
-                    self.get_logger().warn(
-                        f'Beklenmeyen derinlik kodlaması ({msg.encoding}); yalnızca PnP kullanılacak.'
-                    )
-                    self._warned_depth_encoding = True
-                return
-        except CvBridgeError as exc:
-            self.get_logger().warn(f'Derinlik görüntüsü dönüştürülemedi: {exc}')
-            return
-
-        self._latest_depth = depth
-        self._latest_depth_stamp_ns = (
-            msg.header.stamp.sec * 1_000_000_000 + msg.header.stamp.nanosec
-        )
+        # Her 30 Hz derinlik karesinde imgmsg_to_cv2 CPU maliyeti ödememek için yalnızca mesaj saklanır.
+        self._latest_depth_msg = msg
+        self._latest_depth_stamp_ns = stamp_to_ns(msg.header.stamp)
+        if msg is not self._decoded_depth_msg:
+            self._decoded_depth_msg = None
+            self._latest_depth = None
 
     def _get_fresh_depth(self, rgb_msg: Image) -> Optional[np.ndarray]:
-        if not self._use_depth_fusion or self._latest_depth is None:
+        if not self._use_depth_fusion or self._latest_depth_msg is None:
             return None
         if self._latest_depth_stamp_ns is None:
             return None
-        rgb_ns = rgb_msg.header.stamp.sec * 1_000_000_000 + rgb_msg.header.stamp.nanosec
+        rgb_ns = stamp_to_ns(rgb_msg.header.stamp)
         if rgb_ns > 0 and self._latest_depth_stamp_ns > 0:
             age_sec = abs(rgb_ns - self._latest_depth_stamp_ns) * 1e-9
             if age_sec > self._depth_max_age_sec:
                 return None
-        return self._latest_depth
+
+        depth_msg = self._latest_depth_msg
+        if self._decoded_depth_msg is depth_msg:
+            return self._latest_depth
+
+        # Aynı mesajı (başarısız olsa bile) tekrar çözmemek için referans önce işaretlenir.
+        self._decoded_depth_msg = depth_msg
+        self._latest_depth = None
+        try:
+            if depth_msg.encoding == '32FC1':
+                depth = self._bridge.imgmsg_to_cv2(depth_msg, desired_encoding='32FC1')
+            elif depth_msg.encoding == '16UC1':
+                depth_mm = self._bridge.imgmsg_to_cv2(depth_msg, desired_encoding='16UC1')
+                depth = depth_mm.astype(np.float32) * 0.001
+            else:
+                if not self._warned_depth_encoding:
+                    self.get_logger().warn(
+                        f'Beklenmeyen derinlik kodlaması ({depth_msg.encoding}); yalnızca PnP kullanılacak.'
+                    )
+                    self._warned_depth_encoding = True
+                return None
+        except CvBridgeError as exc:
+            self.get_logger().warn(f'Derinlik görüntüsü dönüştürülemedi: {exc}')
+            return None
+
+        self._latest_depth = depth
+        return depth
+
+    def _get_target_transform(self, source_frame: str) -> Tuple[np.ndarray, np.ndarray]:
+        """Hedef çerçeveye (R, t) dönüşümünü getirir; açıksa statik TF sonucunu önbellekler."""
+        if self._cache_static_tf and source_frame in self._tf_cache:
+            return self._tf_cache[source_frame]
+
+        tf_msg = self._tf_buffer.lookup_transform(
+            self._target_frame,
+            source_frame,
+            rclpy.time.Time(),
+            timeout=Duration(seconds=0.05),
+        )
+        rt = transform_msg_to_rt(tf_msg)
+        if self._cache_static_tf:
+            # Kamera gövdeye sabit bağlı olduğundan her karede TF2/kuaterniyon hesabı gereksizdir.
+            self._tf_cache[source_frame] = rt
+        return rt
 
     def _publish_detection_status(self, detected: bool, marker_id: int) -> None:
         self._detected_pub.publish(Bool(data=bool(detected)))
@@ -477,6 +634,9 @@ class PalletDetectorNode(Node):
             self.get_logger().warn(f'Debug görüntü yayınlanamadı: {exc}')
 
     def _image_cb(self, msg: Image) -> None:
+        if not self._rate_limiter.should_process(self._msg_or_clock_sec(msg)):
+            return
+
         if self._camera_matrix is None or self._dist_coeffs is None:
             if not self._warned_no_cam_info:
                 self.get_logger().info('CameraInfo bekleniyor (/front_camera/camera_info)...')
@@ -500,10 +660,11 @@ class PalletDetectorNode(Node):
             self._aruco_params,
             self._marker_size,
             self._target_marker_id,
+            obj_pts=self._obj_pts,
         )
 
         if best is None:
-            self._smoother.reset()
+            self._smoother.note_miss()
             self._publish_detection_status(False, -1)
             self._publish_debug(bgr_img, msg.header, corners_all, ids_all)
             return
@@ -523,12 +684,7 @@ class PalletDetectorNode(Node):
 
         source_frame = msg.header.frame_id or 'front_camera_optical_link'
         try:
-            tf_msg = self._tf_buffer.lookup_transform(
-                self._target_frame,
-                source_frame,
-                rclpy.time.Time(),
-                timeout=Duration(seconds=0.05),
-            )
+            r_target_opt, t_target_opt = self._get_target_transform(source_frame)
         except tf2_ros.TransformException as exc:
             self.get_logger().warn(
                 f'TF bulunamadı ({source_frame} -> {self._target_frame}): {exc}',
@@ -547,12 +703,11 @@ class PalletDetectorNode(Node):
             )
             return
 
-        r_target_opt, t_target_opt = transform_msg_to_rt(tf_msg)
         result = optical_pose_to_target_frame(
             tvec_opt, rvec_opt, r_target_opt, t_target_opt, self._front_offset
         )
         if result is None:
-            self._smoother.reset()
+            self._smoother.note_miss()
             self._publish_detection_status(False, -1)
             self._publish_debug(
                 bgr_img,

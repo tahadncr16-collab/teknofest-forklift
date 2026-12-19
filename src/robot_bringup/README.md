@@ -17,7 +17,7 @@ TEKNOFEST otonom forklift robotu (Faz 1b + Faz 2: forklift çatalı, klasik ArUc
    - `none`: yalnızca EKF çalışır; `rviz:=true` ise `sim.rviz` açılır.
    - `slam`: `robot_navigation/launch/slam.launch.py` başlatılır; `rviz:=true` ise `nav.rviz` açılır.
    - `nav`: `robot_navigation/launch/nav.launch.py` başlatılır; `map` argümanı boş bırakılırsa `world` dosyasının gövde adıyla `robot_navigation/maps/<stem>.yaml` otomatik aranır, yoksa `test_arena.yaml`'a düşülür. `rviz:=true` ise `nav.rviz` açılır.
-   - Geçersiz `nav_mode` değeri verildiğinde hiçbir düğüm başlatmadan anlamlı hata üretilir.
+   - Geçersiz `nav_mode` değeri veya bulunamayan `world` SDF dosyası verildiğinde hiçbir düğüm başlatmadan anlamlı Türkçe hata üretilir (eksik dünyada mevcut `robot_gazebo/worlds/*.sdf` listesi gösterilir).
 6. Opsiyonel Faz 2 katmanları:
    - `enable_perception:=true`: `robot_perception/launch/perception.launch.py` (`use_sim_time:=true`) başlatılır.
    - `enable_mission:=true`: `robot_mission/launch/mission.launch.py` (`use_sim_time:=true`, `auto_start:=<auto_start_mission>`) başlatılır.
@@ -71,7 +71,7 @@ Bu paket doğrudan yeni bir düğüm başlatmaz; tüm topic'ler (`docs/INTERFACE
 - `/cmd_vel_nav_raw`, `/cmd_vel_smoothed`, `/cmd_vel/teleop`, `/cmd_vel/docking`, `/cmd_vel/nav`, `/cmd_vel/e_stop`, `/e_stop`, `/cmd_vel`
 - `/fork_controller/commands`
 - `/perception/pallet_pose`, `/perception/pallet_detected`, `/perception/pallet_id`, `/perception/debug_image`
-- `/mission/state`, `/mission/start_pick_place` (Trigger servisi)
+- `/mission/state`, `/mission/start_pick_place` (Trigger servisi), `/mission/cancel` (Trigger servisi)
 
 ## Otomatik doğrulama
 Test script'leri varsayılan olarak `ROS_DOMAIN_ID=13` ve `GZ_PARTITION=qa` izolasyonu ile çalışır ve yalnızca kendi `setsid` süreç grubunu kapatır:

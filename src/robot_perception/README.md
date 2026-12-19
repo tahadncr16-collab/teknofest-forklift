@@ -22,6 +22,7 @@ ros2 launch robot_perception perception.launch.py use_sim_time:=false params_fil
 | Giriş | `/front_camera/image_raw` | `sensor_msgs/Image` | Ön RGB-D kamera renk kanalı (`front_camera_optical_link`) |
 | Giriş | `/front_camera/depth/image_raw` | `sensor_msgs/Image` | Derinlik görüntüsü (`32FC1` metre; `16UC1` mm destekli) |
 | Giriş | `/front_camera/camera_info` | `sensor_msgs/CameraInfo` | Kamera iç kalibrasyon matrisi (`K`, `D`) |
+| Giriş | `/mission/state` | `std_msgs/String` | Opsiyonel görev durumu; `active_mission_states` dışında hız `idle_process_rate_hz` seviyesine kısılır |
 | Çıkış | `/perception/pallet_pose` | `geometry_msgs/PoseStamped` | `base_footprint` çerçevesinde palet ön-merkez pozu (yalnızca tespit varken) |
 | Çıkış | `/perception/pallet_detected` | `std_msgs/Bool` | Her karede aktif tespit durumu (`true`/`false`) |
 | Çıkış | `/perception/pallet_id` | `std_msgs/Int32` | Algılanan ArUco ID'si (tespit yoksa `-1`) |
@@ -51,6 +52,19 @@ ros2 launch robot_perception perception.launch.py use_sim_time:=false params_fil
 | `marker_to_pallet_front_offset` | `0.0` | Etiketten palet ön yüzüne `+X_palet` ofseti [m] (örn. `-0.029`) |
 | `publish_debug_image` | `true` | `/perception/debug_image` yayınlansın mı |
 | `pose_smoothing_alpha` | `0.4` | EMA yumuşatma katsayısı `(0.0, 1.0]` |
+| `missed_frames_before_reset` | `3` | EMA durumunu sıfırlamadan önce gereken ardışık kayıp kare sayısı |
+| `max_process_rate_hz` | `15.0` | Aktif durumlarda veya `/mission/state` yokken maksimum işleme hızı [Hz] |
+| `idle_process_rate_hz` | `2.0` | Görev `active_mission_states` dışındayken boşta işleme hızı [Hz] |
+| `mission_state_topic` | `"/mission/state"` | Görev durumu topic'i (boş bırakılırsa abonelik açılmaz) |
+| `active_mission_states` | `["ALIGN_AND_DOCK"]` | Tam hızda (`max_process_rate_hz`) çalışılacak görev durumları |
+| `cache_static_tf` | `true` | İlk başarılı `lookup_transform` sonrası statik `(R, t)` dönüşümünü önbellekle |
+
+## Performans Özellikleri
+
+- **Tembel derinlik çözme:** `_depth_cb` her karede `imgmsg_to_cv2` çalıştırmaz; yalnızca son mesajı saklar ve dönüşümü ArUco tespit edilip PnP aşamasına geçildiğinde bir kez yapar.
+- **Duruma duyarlı hız kısma:** `/mission/state` aktif liste dışındayken işleme hızı `idle_process_rate_hz` (2 Hz) ile sınırlanır; mesaj hiç gelmediyse veya durum `ALIGN_AND_DOCK` ise `max_process_rate_hz` (15 Hz) kullanılır. Header zaman damgası (sıfırsa node saati) kullanılır ve geri sıçramaya dayanıklıdır.
+- **Ön-hesaplanan `obj_pts` ve statik TF önbelleği:** 3B etiket köşeleri `__init__` içinde bir kez oluşturulur; `source_frame -> target_frame` sabit dönüşümü önbelleğe alınır.
+- **EMA sıfırlama debouncing:** Geçici tek karelik kayıplarda filtre geçmişi korunur; yalnızca ardışık `missed_frames_before_reset` kayıp kareden sonra sıfırlanır.
 
 ## Birim Testleri
 

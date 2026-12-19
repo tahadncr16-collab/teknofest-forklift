@@ -7,7 +7,7 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, TimerAction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
@@ -42,12 +42,18 @@ def generate_launch_description():
         default_value='info',
         description='Nav2 düğüm log seviyesi.',
     )
+    nav_lifecycle_delay_arg = DeclareLaunchArgument(
+        'nav_lifecycle_delay',
+        default_value='2.0',
+        description='lifecycle_manager_navigation başlangıç gecikmesi (saniye).',
+    )
 
     use_sim_time = LaunchConfiguration('use_sim_time')
     map_yaml_file = LaunchConfiguration('map')
     params_file = LaunchConfiguration('params_file')
     autostart = LaunchConfiguration('autostart')
     log_level = LaunchConfiguration('log_level')
+    nav_lifecycle_delay = LaunchConfiguration('nav_lifecycle_delay')
 
     # Kontrat §4 hız zinciri izolasyonu (kritik):
     #   controller_server / behavior_server -> /cmd_vel_nav_raw
@@ -205,12 +211,21 @@ def generate_launch_description():
         arguments=['--ros-args', '--log-level', log_level],
     )
 
+    # Soğuk başlangıçta tüm Nav2 sunucularının (özellikle smoother_server ve
+    # controller_server) DDS keşfini tamamlamadan configure/activate lifecycle
+    # RPC çağrısı almasını önlemek için lifecycle yöneticisi gecikmeli başlatılır.
+    lifecycle_manager_navigation_delayed = TimerAction(
+        period=nav_lifecycle_delay,
+        actions=[lifecycle_manager_navigation],
+    )
+
     return LaunchDescription([
         use_sim_time_arg,
         map_arg,
         params_file_arg,
         autostart_arg,
         log_level_arg,
+        nav_lifecycle_delay_arg,
         map_server_node,
         amcl_node,
         lifecycle_manager_localization,
@@ -222,5 +237,5 @@ def generate_launch_description():
         collision_monitor_node,
         bt_navigator_node,
         waypoint_follower_node,
-        lifecycle_manager_navigation,
+        lifecycle_manager_navigation_delayed,
     ])

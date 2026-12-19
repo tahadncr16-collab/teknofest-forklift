@@ -50,10 +50,24 @@ def _resolve_and_launch_all(context, *args, **kwargs):
 
     # Kontrat §6 ve §8: Kullanıcı 'world:=test_arena.sdf' veya mutlak yol verebilir;
     # gazebo.launch.py tam yol beklediği için göreli dosya adını share/worlds ile birleştir.
+    worlds_dir = os.path.join(pkg_robot_gazebo, 'worlds')
     if os.path.isabs(world_arg):
         world_path = world_arg
     else:
-        world_path = os.path.join(pkg_robot_gazebo, 'worlds', world_arg)
+        world_path = os.path.join(worlds_dir, world_arg)
+
+    # Geçersiz/eksik dünya dosyasında Gazebo'yu başlatmadan mevcut SDF listesiyle net hata üret.
+    if not os.path.isfile(world_path):
+        available_worlds = []
+        if os.path.isdir(worlds_dir):
+            available_worlds = sorted(
+                name for name in os.listdir(worlds_dir) if name.endswith('.sdf')
+            )
+        available_text = ', '.join(available_worlds) if available_worlds else 'bulunamadı'
+        raise RuntimeError(
+            f"Dünya dosyası bulunamadı: '{world_path}' (verilen world='{world_arg}'). "
+            f"robot_gazebo/worlds altındaki mevcut SDF dosyaları: {available_text}."
+        )
 
     # Otomatik harita eşleme: map boşsa dünya gövde adıyla robot_navigation/maps/<stem>.yaml
     # aranır; yoksa geriye dönük uyum için test_arena.yaml'a düşülür.

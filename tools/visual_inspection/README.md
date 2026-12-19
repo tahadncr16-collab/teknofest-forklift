@@ -12,9 +12,10 @@ Gazebo Harmonic + ROS 2 Jazzy simülasyonunun fiziksel, sensör, Faz 1b / D-011 
 - `capture.py`: Faz 1 temel doğrulaması + ortak kamera ve PID-izoleli RViz2 yakalama yardımcıları (`find_rviz_pid_in_pgid`, `capture_rviz_screenshot`). Gözlem kamerasını dünyaya ekler, `/world/test_arena/set_pose` ile 5 statik açıya (`iso`, `side`, `front`, `top`, `rear`) taşır, `/front_camera/image_raw` üzerinden `onboard.png` alır, `/cmd_vel/teleop` (`TwistStamped`) ile hareket testi yapıp `iso_after_move.png` ve `top_after_move.png` çeker.
 - `capture_nav.py`: Faz 1b / D-011 6 engelli slalom arena + RPP doğrulaması — `test_arena.pgm` haritasını keskin `map_preview.png` olarak dışa aktarır, `/initialpose` ile AMCL başlangıç pozunu `(0, 0, 0)` set eder, başlangıç 5 açı + `onboard.png` çeker, `/navigate_to_pose` ile 2 slalom hedefine (`(0,0) -> (2.80, 0.00, yaw=0.0)` ön slalom ve `(2.80, 0.00) -> (-2.60, 0.00, yaw=3.14)` uzun slalom) sürüş sırasında (`/plan` + `/lookahead_collision_arc` aktifken `rviz_nav_path.png`) ve varışta (`rviz_nav.png`) yalnızca `--rviz-pid` / `--sim-pgid` ile eşleşen RViz2 (`nav.rviz`) penceresini, ardından hareket sonrası Gazebo görüntülerini (`iso_after_move.png`, `top_after_move.png`) yakalar.
 - `capture_phase2.py`: Faz 2 otonom forklift (`warehouse_phase2`) görsel doğrulaması — `warehouse_phase2.pgm` → `map_preview.png` üretir, gözlem kamerasını `warehouse_phase2` dünyasına (`/world/warehouse_phase2/set_pose`) ekler, başlangıç statik açılarını (`iso_start.png`, `side_fork.png`) çeker, `/initialpose (0, 0, 0)` set edip `/mission/start_pick_place` servisini çağırır ve `/mission/state` + Gazebo GT (`/world/warehouse_phase2/dynamic_pose/info`) üzerinden kritik anları yakalar:
-  - `ALIGN_AND_DOCK`: `/perception/debug_image` → `perception_debug.png` + PID-izoleli `rviz_docking.png`
+  - `ALIGN_AND_DOCK`: `/perception/debug_image` → `perception_debug.png` + Gazebo ön-yanaşma dış açı `dock_iso.png` + PID-izoleli `rviz_docking.png`
   - `LIFT_AND_BACKOUT` / `TRANSPORT` (palet çatalda havada): yakın yan/izometrik `carry_side.png`, `carry_iso.png` + `rviz_transport.png`
   - `DONE` (yeşil B pedine bırakma ve temiz geri çekilme): `drop_iso.png`, `drop_top.png`
+  - `--auto-start` bayrağı verildiğinde `auto_start_mission:=true` ile tam otonom soğuk başlangıç (`/initialpose` veya servis çağrısı yapmadan) izlenir.
 
 ## Kullanılan / Dinlenen Arayüzler
 | Tür | Ad | Amaç |
@@ -83,6 +84,6 @@ ROS_DOMAIN_ID=14 GZ_PARTITION=visual python3 tools/visual_inspection/capture.py 
 
 ## Çıktılar
 Belirtilen `artifacts/visual/<tarih_saat>/` klasörüne aşağıdaki dosyalar yazılır:
-- **Faz 2 (`capture_phase2.py`):** `map_preview.png`, `iso_start.png`, `side_fork.png`, `perception_debug.png`, `rviz_docking.png`, `carry_side.png`, `carry_iso.png`, `rviz_transport.png`, `drop_iso.png`, `drop_top.png`, `telemetry.json`
+- **Faz 2 (`capture_phase2.py`):** `map_preview.png`, `iso_start.png`, `side_fork.png`, `perception_debug.png`, `dock_iso.png`, `rviz_docking.png`, `carry_side.png`, `carry_iso.png`, `rviz_transport.png`, `drop_iso.png`, `drop_top.png`, `telemetry.json`
 - **Faz 1 / 1b (`capture.py`, `capture_nav.py`):** `map_preview.png`, `iso.png`, `side.png`, `front.png`, `top.png`, `rear.png`, `onboard.png`, `rviz_nav_path.png`, `rviz_nav.png` / `rviz.png`, `iso_after_move.png`, `top_after_move.png`, `telemetry.json`
 - Manuel inceleme sonrası: `REPORT.md`

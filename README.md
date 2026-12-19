@@ -30,8 +30,9 @@ colcon build --symlink-install && source install/setup.bash
 # Faz 2 — Tam otonom A->B forklift deposu (Gazebo + RViz2 + EKF + Nav2 + Algılama + Görev)
 ros2 launch robot_bringup sim.launch.py nav_mode:=nav world:=warehouse_phase2.sdf enable_perception:=true enable_mission:=true
 
-# 2. Terminal — A->B palet alma-taşıma-bırakma görevini başlat
+# 2. Terminal — A->B palet alma-taşıma-bırakma görevini başlat / iptal et
 ros2 service call /mission/start_pick_place std_srvs/srv/Trigger "{}"
+ros2 service call /mission/cancel std_srvs/srv/Trigger "{}"
 
 # Diğer dünyalar (harita otomatik eşleşir!)
 ros2 launch robot_bringup sim.launch.py nav_mode:=nav                          # 6 engelli test_arena
@@ -46,4 +47,5 @@ bash tests/smoke_test.sh
 bash tests/nav_smoke_test.sh
 bash tests/nav_stress_test.sh
 bash tests/phase2_forklift_test.sh
+bash tests/phase2_hardening_test.sh
 ```

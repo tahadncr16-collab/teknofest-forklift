@@ -93,6 +93,7 @@ Sabit joint isimleri: `left_wheel_joint`, `right_wheel_joint`, **`fork_carriage_
 | `/perception/debug_image` | sensor_msgs/Image | `pallet_detector_node` (`robot_perception`) | ArUco eksenleri + mesafe bindirilmiş hata ayıklama görüntüsü (RViz2) |
 | `/mission/state` | std_msgs/String | `forklift_mission_node` (`robot_mission`) | Aktif görev durumu (`IDLE`, `NAV_TO_PREDOCK`, `ALIGN_AND_DOCK`, `LIFT_AND_BACKOUT`, `TRANSPORT`, `PLACE_AND_RETRACT`, `DONE`, `FAILED`) |
 | `/mission/start_pick_place` *(Service)* | std_srvs/Trigger | `forklift_mission_node` (`robot_mission`) | A→B tam otonom palet alma-taşıma-bırakma görevini başlatır |
+| `/mission/cancel` *(Service)* | std_srvs/Trigger | `forklift_mission_node` (`robot_mission`) | Aktif görevi güvenli şekilde iptal eder, Nav2 hedefini durdurur ve `IDLE` durumuna döner |
 | `/navigate_to_pose` *(Action)* | nav2_msgs/action/NavigateToPose | Nav2 `bt_navigator` | Otonom hedefe sürüş |
 
 > **Jazzy `TwistStamped` ve `/cmd_vel` izolasyon kuralı (zorunlu):**
@@ -166,7 +167,7 @@ Sabit joint isimleri: `left_wheel_joint`, `right_wheel_joint`, **`fork_carriage_
 | mission-engineer | 16 | mission |
 | kullanıcı (manuel) | 0 (varsayılan) | — |
 
-## 8. Ana çalıştırma komutları (Faz 1b)
+## 8. Ana çalıştırma komutları (Faz 1b & Faz 2)
 ```bash
 # Varsayılan: Gazebo + kontrol + EKF + RViz2 (sim.rviz)
 ros2 launch robot_bringup sim.launch.py
@@ -179,6 +180,13 @@ ros2 launch robot_bringup sim.launch.py nav_mode:=nav
 
 # Uzun 20 m x 5 m, 11 engelli slalom koridoru (mevcut kod değiştirilmeden)
 ros2 launch robot_bringup sim.launch.py nav_mode:=nav world:=corridor_slalom.sdf map:=$(ros2 pkg prefix robot_navigation)/share/robot_navigation/maps/corridor_slalom.yaml
+
+# Faz 2 depo + forklift + algılama + görev modu
+ros2 launch robot_bringup sim.launch.py nav_mode:=nav world:=warehouse_phase2.sdf enable_perception:=true enable_mission:=true
+
+# Faz 2 görevi başlat / iptal et (ayrı terminalde)
+ros2 service call /mission/start_pick_place std_srvs/srv/Trigger "{}"
+ros2 service call /mission/cancel std_srvs/srv/Trigger "{}"
 
 # Headless otomasyon / test
 ros2 launch robot_bringup sim.launch.py nav_mode:=nav headless:=true rviz:=false

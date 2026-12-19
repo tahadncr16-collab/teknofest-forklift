@@ -6,7 +6,7 @@
 from dataclasses import dataclass
 from enum import Enum
 import math
-from typing import Optional, Tuple
+from typing import Optional, Tuple, Union
 
 
 class MissionState(str, Enum):
@@ -134,14 +134,31 @@ class MissionConfig:
 
     backout_dist: float = 0.65
     retract_dist: float = 0.65
-    realign_backup_dist: float = 0.35
+    # Büyük yanal kaçıklıklarda tek denemede hizalanma payı için 0.50 m geri çıkış.
+    realign_backup_dist: float = 0.50
 
     perception_timeout_sec: float = 1.5
     max_realign_attempts: int = 2
     fork_timeout_sec: float = 8.0
     nav_timeout_sec: float = 90.0
     drive_timeout_sec: float = 15.0
-    max_tilt_rad: float = 0.35
+    # Yüklü devrilmeyi erken yakalamak için ~8.6° (0.15 rad) güvenlik sınırı.
+    max_tilt_rad: float = 0.15
+
+
+@dataclass
+class MissionInputs:
+    """Durum makinesinin tek kontrol adımında okuduğu sensör ve güvenlik girdileri."""
+
+    now_sec: float
+    odom_pose: Optional[Tuple[float, float, float]] = None
+    fork_pos: Optional[float] = None
+    pallet_pose: Optional[Tuple[float, float, float]] = None
+    pallet_detected: bool = False
+    pallet_stamp_sec: Optional[float] = None
+    imu_rpy: Optional[Tuple[float, float, float]] = None
+    # Operatör E-stop aktifken docking zamanlayıcıları dondurulur ve 0 hız üretilir.
+    e_stop_active: bool = False
 
 
 @dataclass
@@ -177,6 +194,7 @@ class ForkliftMissionStateMachine:
         self._phase_enter_sec: float = 0.0
         self._sub_enter_sec: float = 0.0
         self._last_valid_perception_sec: float = 0.0
+        self._last_step_sec: Optional[float] = None
         self._realign_attempts: int = 0
 
         self._drive_start_x: float = 0.0
@@ -302,6 +320,7 @@ class ForkliftMissionStateMachine:
         self._pending_cancel_nav = False
         self._pending_stop_pulse = False
         self._last_valid_perception_sec = now_sec
+        self._last_step_sec = now_sec
         self._transition(
             MissionState.NAV_TO_PREDOCK,
             MissionSubState.LOWER_FORK,
@@ -309,6 +328,32 @@ class ForkliftMissionStateMachine:
             'Görev başlatıldı: çatal indiriliyor',
         )
         return True, 'Görev başlatıldı'
+
+    def cancel(self, now_sec: float = 0.0) -> Tuple[bool, str]:
+        """Aktif görevi veya DONE/FAILED durumunu temizleyerek IDLE durumuna sıfırlar."""
+        prev_state = self.state
+        self.state = MissionState.IDLE
+        self.sub_state = MissionSubState.NONE
+        self._phase_enter_sec = now_sec
+        self._sub_enter_sec = now_sec
+        self._last_valid_perception_sec = now_sec
+        self._last_step_sec = None
+        self._realign_attempts = 0
+        self._drive_start_x = 0.0
+        self._drive_start_y = 0.0
+        self._hold_yaw = 0.0
+        self._target_drive_dist = 0.0
+        self._nav_active = False
+        self._pending_nav_result = None
+        self._pending_cancel_nav = False
+        self._pending_stop_pulse = False
+        self._pending_state_changed = False
+        if prev_state == MissionState.IDLE:
+            msg = 'Görev zaten IDLE durumunda'
+        else:
+            msg = f'Görev iptal edildi ({prev_state.value} -> IDLE)'
+        self.last_reason = msg
+        return True, msg
 
     def notify_nav_succeeded(self, now_sec: float) -> None:
         """Nav2 NavigateToPose eylemi başarıyla tamamlandığında çağrılır."""
@@ -337,15 +382,36 @@ class ForkliftMissionStateMachine:
 
     def step(
         self,
-        now_sec: float,
-        odom_pose: Optional[Tuple[float, float, float]],
-        fork_pos: Optional[float],
-        pallet_pose: Optional[Tuple[float, float, float]],
-        pallet_detected: bool,
-        pallet_stamp_sec: Optional[float],
+        now_sec: Union[float, MissionInputs],
+        odom_pose: Optional[Tuple[float, float, float]] = None,
+        fork_pos: Optional[float] = None,
+        pallet_pose: Optional[Tuple[float, float, float]] = None,
+        pallet_detected: bool = False,
+        pallet_stamp_sec: Optional[float] = None,
         imu_rpy: Optional[Tuple[float, float, float]] = None,
+        e_stop_active: bool = False,
     ) -> MissionOutput:
-        """Durum makinesini tek bir kontrol adımı ilerletir."""
+        """Durum makinesini tek bir kontrol adımı ilerletir.
+
+        Hem doğrudan konumsal argümanları hem de MissionInputs nesnesini kabul eder.
+        """
+        if isinstance(now_sec, MissionInputs):
+            inp = now_sec
+            now_sec = inp.now_sec
+            odom_pose = inp.odom_pose
+            fork_pos = inp.fork_pos
+            pallet_pose = inp.pallet_pose
+            pallet_detected = inp.pallet_detected
+            pallet_stamp_sec = inp.pallet_stamp_sec
+            imu_rpy = inp.imu_rpy
+            e_stop_active = inp.e_stop_active
+
+        if self._last_step_sec is not None and now_sec > self._last_step_sec:
+            dt = now_sec - self._last_step_sec
+        else:
+            dt = 0.0
+        self._last_step_sec = now_sec
+
         if self.state in (MissionState.IDLE, MissionState.DONE, MissionState.FAILED):
             return self._build_output(publish_cmd_vel=False)
 
@@ -357,6 +423,23 @@ class ForkliftMissionStateMachine:
                     now_sec,
                     f'Güvenlik eğim sınırı aşıldı (roll={roll:.3f}, pitch={pitch:.3f} rad)',
                 )
+
+        # E-stop aktifken docking/sürüş zamanlayıcılarını dt kadar ileri kaydır ki operatör
+        # freni tutarken drive_timeout_sec veya perception_timeout_sec yanlışlıkla FAILED üretmesin.
+        if e_stop_active and self.state in (
+            MissionState.ALIGN_AND_DOCK,
+            MissionState.LIFT_AND_BACKOUT,
+            MissionState.PLACE_AND_RETRACT,
+        ):
+            self._phase_enter_sec += dt
+            self._sub_enter_sec += dt
+            self._last_valid_perception_sec += dt
+            return self._build_output(
+                publish_cmd_vel=True,
+                linear_x=0.0,
+                angular_z=0.0,
+                reason='E-stop aktif: hareket ve zamanlayıcılar donduruldu',
+            )
 
         if self.state == MissionState.NAV_TO_PREDOCK:
             return self._step_nav_to_predock(now_sec, fork_pos)
